@@ -384,3 +384,27 @@ fn m5_3_02_function_level_edges_reference_imported_types() {
         renamed.edges
     );
 }
+
+#[test]
+fn implicit_imports_follow_late_sources_and_path_changes() {
+    let mut db = QueryDb::new();
+    let (entry, dep) = (FileId(1), FileId(2));
+    db.set_source(entry, "main.ae", "use \"model.ae\"; fn read(x: Model) -> i64 { return 0; }");
+    let model = "pub struct Model { key: i64 }";
+    for (path, expected) in [("other.ae", 0), ("model.ae", 1), ("renamed.ae", 0)] {
+        db.set_source(dep, path, model);
+        assert_eq!(db.check_file(entry).unwrap().imported_interfaces.len(), expected, "{path}");
+        assert_eq!(db.function_dependencies(entry).unwrap().edges.len(), expected, "{path}");
+    }
+}
+
+#[test]
+fn explicit_import_registration_invalidates_cached_function_edges() {
+    let mut db = QueryDb::new();
+    let (entry, dep) = (FileId(1), FileId(2));
+    db.set_source(entry, "main.ae", "fn read(x: Model) -> i64 { return 0; }");
+    db.set_source(dep, "model.ae", "pub struct Model { key: i64 }");
+    assert!(db.function_dependencies(entry).unwrap().edges.is_empty());
+    db.register_import(entry, dep);
+    assert_eq!(db.function_dependencies(entry).unwrap().edges, vec![("read".into(), vec![dep])]);
+}

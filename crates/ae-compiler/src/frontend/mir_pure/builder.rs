@@ -10,7 +10,7 @@ use ae_mir::{
 use ae_span::Span;
 use ae_ty::{DefId, IntTy, TyKind};
 
-use super::expr::classify_cast;
+use ae_mir::classify_cast;
 use crate::frontend::flow::{build_cfg, CfgFunction};
 use crate::frontend::drops;
 use crate::frontend::{CompileContext, Function, Program, StructDef};
@@ -519,14 +519,9 @@ impl<'a> PureMirBuilder<'a> {
     /// FNV-1a 32-bit hash in the high-bit range (never a source fn id); the
     /// name is recorded on the body so a backend emits the builtin.
     pub(super) fn intrinsic_fn(&mut self, name: &str) -> Operand {
-        let mut hash: u32 = 0x811c_9dc5;
-        for &b in name.as_bytes() {
-            hash ^= b as u32;
-            hash = hash.wrapping_mul(0x0100_0193);
-        }
-        let id = 0x8000_0000 | (hash & 0x7fff_ffff);
-        self.intrinsics.insert(DefId(id), name.to_owned());
-        Operand::Constant(Constant::new(TyKind::Fn(0), ConstValue::FnDef(DefId(id))))
+        let id = DefId::runtime(name);
+        self.intrinsics.insert(id, name.to_owned());
+        Operand::Constant(Constant::new(TyKind::Fn(0), ConstValue::FnDef(id)))
     }
 
     /// Record a function-value constant's signature (a `FnRef` names it

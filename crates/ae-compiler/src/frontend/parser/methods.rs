@@ -275,7 +275,7 @@ impl<'a> Parser<'a> {
                     .iter()
                     .flat_map(|arm| arm.body.iter())
                     .find(|s| fails(s)),
-                StatementKind::Unsafe(body) => body.iter().find(|s| fails(s)),
+                StatementKind::Unsafe(body) | StatementKind::Defer(body) => body.iter().find(|s| fails(s)),
                 _ => None,
             };
             match nested {

@@ -7,6 +7,8 @@
 //! observed with the exact expected result. Failure reasons remain grouped for
 //! diagnosis, but any emit/compile/run failure is also a hard assertion.
 
+mod support;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -132,7 +134,7 @@ fn pure_mir_c11_pipeline_matches_fixture_output_body() {
             note("CC", format!("{label}: {first}"));
             continue;
         }
-        let run = Command::new(&exe_path)
+        let run = support::fixture_command(&exe_path)
             .output()
             .expect("run generated binary");
         let expected = fs::read_to_string(path.with_extension("stdout")).unwrap_or_default();

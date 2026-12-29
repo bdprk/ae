@@ -5,8 +5,8 @@ use crate::frontend::route_marks::*;
 impl<'a> Parser<'a> {
     pub(super) fn scan_function_expressions(
         &self,
-        module: ae_resolve::module::Module,
-        resolution: ae_resolve::Resolution,
+        module: ae_hir::resolver::module::Module,
+        resolution: ae_hir::resolver::Resolution,
         expressions: &mut ResolvedExpressions,
     ) {
             // Array parameters are arrays for the body route too: an array
@@ -65,7 +65,7 @@ impl<'a> Parser<'a> {
                 // the route re-admits reads whose target is one of this
                 // body's captures.
                 for occurrence in &function.occurrences {
-                    if occurrence.role == ae_resolve::Role::Read
+                    if occurrence.role == ae_hir::resolver::Role::Read
                         && occurrence.range.start >= body.start
                         && occurrence.range.end <= body.end
                         && occurrence.target.is_some_and(|target| {
@@ -111,17 +111,17 @@ impl<'a> Parser<'a> {
                     // exactly when the impl's target is an enum. The shared
                     // resolution identifies the target, so the answer does
                     // not depend on any per-body state.
-                    if role == ae_resolve::Role::Borrow {
+                    if role == ae_hir::resolver::Role::Borrow {
                         if !matches!(&expression.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(name)) if name == "self") {
                             return false;
                         }
                         return function.impl_owner.is_some_and(|owner| {
-                            resolution.defs.get(owner).is_some_and(|entry| entry.kind == ae_resolve::DefKind::Enum)
+                            resolution.defs.get(owner).is_some_and(|entry| entry.kind == ae_hir::resolver::DefKind::Enum)
                         });
                     }
                     // A method-call callee: permissive at scan time; the
                     // lowering's re-check resolves the method.
-                    if role == ae_resolve::Role::Call {
+                    if role == ae_hir::resolver::Role::Call {
                         return matches!(&expression.kind, ae_syntax::expression::ExpressionKind::Field { base, .. }
                             if matches!(base.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(_))
                                 // A method on a temporary/chained result: the
@@ -135,13 +135,13 @@ impl<'a> Parser<'a> {
                                 | ae_syntax::expression::ExpressionKind::Group(_)
                                 | ae_syntax::expression::ExpressionKind::Field { .. }));
                     }
-                    let field_on_ident = role != ae_resolve::Role::Borrow
+                    let field_on_ident = role != ae_hir::resolver::Role::Borrow
                         && matches!(expression.kind, ae_syntax::expression::ExpressionKind::Field { .. })
                         && field_chain_root(expression).is_some();
                     match role {
-                        ae_resolve::Role::Read => expressions.struct_field_reads.contains(&expression.range.start)
+                        ae_hir::resolver::Role::Read => expressions.struct_field_reads.contains(&expression.range.start)
                             || field_on_ident,
-                        ae_resolve::Role::Write => expressions.struct_field_writes.contains(&expression.range.start)
+                        ae_hir::resolver::Role::Write => expressions.struct_field_writes.contains(&expression.range.start)
                             || expressions.owned_field_writes.contains(&expression.range.start)
                             || field_on_ident,
                         _ => false,

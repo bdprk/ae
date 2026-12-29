@@ -36,3 +36,18 @@ build numbers from before that change therefore measured a different pipeline
 and are not like-for-like with later runs; `--cold` is unaffected. The cost
 removed by that cache on one synthetic 3,002-line program is in
 `bench/reports/2026-11-12-windows-frontend-cache.md`.
+
+## Incremental frontend regression
+
+Run `python bench/check_40k.py --ae target/release/ae --runs 3 --json baseline.json`
+with a release binary. On Windows use the path to `ae.exe`. Each repetition
+generates 100 modules totaling 40,000 lines in an isolated temporary directory.
+The four measurements cover a cold check, a warm check, a private body edit,
+and a public visibility change. The runner verifies the reported cache state,
+the number of reused interfaces, and whether the public fingerprints changed.
+It records wall time and the compiler's frontend time in milliseconds.
+
+For a same-machine comparison, supply `--baseline baseline.json` and
+`--max-regression-pct 15` to fail when a scenario's median frontend time
+exceeds the baseline by more than 15%. Choose the threshold for the noise
+level of the host. Keep output and baseline files separate.

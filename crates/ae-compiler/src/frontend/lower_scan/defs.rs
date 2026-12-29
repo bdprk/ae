@@ -3,12 +3,12 @@ use crate::frontend::*;
 impl<'a> Parser<'a> {
     pub(super) fn scan_definitions(
         &self,
-        module: &ae_resolve::module::Module,
-        resolution: &ae_resolve::Resolution,
+        module: &ae_hir::resolver::module::Module,
+        resolution: &ae_hir::resolver::Resolution,
         expressions: &mut ResolvedExpressions,
     ) {
             expressions.enum_bindings.extend(resolution.defs.iter().filter_map(|entry| {
-                use ae_resolve::TypeSpelling;
+                use ae_hir::resolver::TypeSpelling;
                 if !entry.kind.is_local() { return None }
                 let is_enum = match &entry.inferred {
                     // A prelude generic enum (`Option[T]`, `Result[T, E]`):
@@ -17,7 +17,7 @@ impl<'a> Parser<'a> {
                     Some(TypeSpelling::Prelude { name, .. }) => self.tables.generics.names.contains_key(*name),
                     Some(TypeSpelling::Named { def }) | Some(TypeSpelling::GenericInstance { def, .. }) => {
                         match resolution.defs.get(def.0 as usize) {
-                            Some(item) => item.kind == ae_resolve::DefKind::Enum,
+                            Some(item) => item.kind == ae_hir::resolver::DefKind::Enum,
                             // A generic instance whose item is outside this
                             // table: the body lowering still decides the
                             // subject is an enum, and a struct instance falls
@@ -31,7 +31,7 @@ impl<'a> Parser<'a> {
             }));
             for occurrence in resolution.functions.iter().flat_map(|function| &function.occurrences) {
                 let Some(definition) = occurrence.target.and_then(|id| resolution.defs.get(id.0 as usize)) else {
-                    if occurrence.role == ae_resolve::Role::Call {
+                    if occurrence.role == ae_hir::resolver::Role::Call {
                         expressions.unresolved_calls.insert(occurrence.range.start);
                         // No declaration answers this spelling at all: the
                         // lowering reports E0207 from the callee. A call whose
@@ -45,10 +45,10 @@ impl<'a> Parser<'a> {
                     continue;
                 };
                 match occurrence.role {
-                    ae_resolve::Role::Read | ae_resolve::Role::Borrow if definition.kind.is_local() => {
+                    ae_hir::resolver::Role::Read | ae_hir::resolver::Role::Borrow if definition.kind.is_local() => {
                         expressions.local_bindings.insert(occurrence.range.start, definition.range.clone());
                         expressions.scalar_reads.insert(occurrence.range.start, definition.id);
-                        use ae_resolve::TypeSpelling;
+                        use ae_hir::resolver::TypeSpelling;
                         let spelling = match &definition.inferred {
                             Some(TypeSpelling::Borrow { mutable: false, inner }) => Some(inner.as_ref()),
                             spelling => spelling.as_ref(),
@@ -66,20 +66,20 @@ impl<'a> Parser<'a> {
                         // scan admits it and the binding arm answers.
                         if matches!(definition.inferred, Some(TypeSpelling::Borrow { .. }))
                             && let Some(TypeSpelling::Named { def } | TypeSpelling::GenericInstance { def, .. }) = spelling
-                            && resolution.defs.get(def.0 as usize).is_some_and(|item| item.kind == ae_resolve::DefKind::Struct)
+                            && resolution.defs.get(def.0 as usize).is_some_and(|item| item.kind == ae_hir::resolver::DefKind::Struct)
                         {
                             expressions.struct_borrow_reads.insert(definition.id);
                         }
                     }
-                    ae_resolve::Role::Write | ae_resolve::Role::DerefWrite if definition.kind.is_local() => {
+                    ae_hir::resolver::Role::Write | ae_hir::resolver::Role::DerefWrite if definition.kind.is_local() => {
                         expressions.scalar_writes.insert(occurrence.range.start, definition.id);
                     }
-                    ae_resolve::Role::Call if definition.kind == ae_resolve::DefKind::Function
+                    ae_hir::resolver::Role::Call if definition.kind == ae_hir::resolver::DefKind::Function
                         && definition.owner.is_none() && definition.name == occurrence.name =>
                     {
                         expressions.direct_calls.insert(occurrence.range.start);
                     }
-                    ae_resolve::Role::Call if definition.kind.is_local() => {
+                    ae_hir::resolver::Role::Call if definition.kind.is_local() => {
                         // The callee offset names the binding being called:
                         // `Expr::FnCall` needs it (a function value).
                         expressions.call_definitions.insert(occurrence.range.start, definition.id);
@@ -87,9 +87,9 @@ impl<'a> Parser<'a> {
                         // call arm; other local callees resolve through
                         // `call_definitions` alone.
                         let dyn_receiver = match definition.inferred.as_ref() {
-                            Some(ae_resolve::TypeSpelling::DynTrait { .. }) => true,
-                            Some(ae_resolve::TypeSpelling::Composite { family: "vec", arguments }) => {
-                                matches!(arguments.first(), Some(ae_resolve::TypeSpelling::DynTrait { .. }))
+                            Some(ae_hir::resolver::TypeSpelling::DynTrait { .. }) => true,
+                            Some(ae_hir::resolver::TypeSpelling::Composite { family: "vec", arguments }) => {
+                                matches!(arguments.first(), Some(ae_hir::resolver::TypeSpelling::DynTrait { .. }))
                             }
                             _ => false,
                         };
@@ -97,25 +97,25 @@ impl<'a> Parser<'a> {
                             expressions.scalar_reads.insert(occurrence.range.start, definition.id);
                         }
                         if matches!(definition.inferred.as_ref(),
-                            Some(ae_resolve::TypeSpelling::Pointer { pointee, .. })
+                            Some(ae_hir::resolver::TypeSpelling::Pointer { pointee, .. })
                                 // `string` and the container families join the
                                 // deref-as-view surface (ADR-0245): `p.deref()`
                                 // on a heap slot reads a view, prints it,
                                 // passes it to a borrowing parameter.
                                 if matches!(pointee.as_ref(),
-                                    ae_resolve::TypeSpelling::Primitive("i64" | "f64" | "bool" | "string")
-                                    | ae_resolve::TypeSpelling::Composite { family: "vec", .. }
-                                    | ae_resolve::TypeSpelling::Composite { family: "map", .. }))
+                                    ae_hir::resolver::TypeSpelling::Primitive("i64" | "f64" | "bool" | "string")
+                                    | ae_hir::resolver::TypeSpelling::Composite { family: "vec", .. }
+                                    | ae_hir::resolver::TypeSpelling::Composite { family: "map", .. }))
                         {
                             expressions.scalar_pointer_receivers.insert(occurrence.range.start);
                         }
                     }
-                    ae_resolve::Role::Construct if definition.kind == ae_resolve::DefKind::Struct
+                    ae_hir::resolver::Role::Construct if definition.kind == ae_hir::resolver::DefKind::Struct
                         && definition.name == occurrence.name =>
                     {
                         expressions.struct_constructors.insert(occurrence.range.start);
                     }
-                    _ if definition.kind == ae_resolve::DefKind::Variant => {
+                    _ if definition.kind == ae_hir::resolver::DefKind::Variant => {
                         expressions.enum_variants.insert(occurrence.range.start);
                     }
                     _ => {}
@@ -131,7 +131,7 @@ impl<'a> Parser<'a> {
                 function.closure_headers.iter().map(|(&offset, header)| (offset, header.clone()))
             }));
             expressions.scalar_expression_types.extend(resolution.functions.iter().flat_map(|function| {
-                function.expression_types.iter().filter(|&(_, &fact)| fact != ae_resolve::resolve::ExpressionType::Deferred).map(|(range, &fact)| (range.clone(), fact))
+                function.expression_types.iter().filter(|&(_, &fact)| fact != ae_hir::resolver::resolve::ExpressionType::Deferred).map(|(range, &fact)| (range.clone(), fact))
             }));
             expressions.scalar_definitions.extend(resolution.defs.iter()
                 .filter(|definition| definition.kind.is_local())
@@ -140,17 +140,17 @@ impl<'a> Parser<'a> {
             // the parameter shape a construction may move into a field.
             expressions.owned_string_bindings.extend(resolution.defs.iter()
                 .filter(|entry| entry.kind.is_local()
-                    && matches!(entry.inferred, Some(ae_resolve::TypeSpelling::Primitive("string"))))
+                    && matches!(entry.inferred, Some(ae_hir::resolver::TypeSpelling::Primitive("string"))))
                 .map(|entry| entry.id));
             // A function-typed local: a call through it lowers as `FnCall`.
             expressions.fn_value_bindings.extend(resolution.defs.iter()
                 .filter(|entry| entry.kind.is_local()
-                    && matches!(entry.inferred, Some(ae_resolve::TypeSpelling::FnValue { .. })))
+                    && matches!(entry.inferred, Some(ae_hir::resolver::TypeSpelling::FnValue { .. })))
                 .map(|entry| entry.id));
             // A map binding or `&map` parameter: the map builtins and
             // `m[key] = v` stores borrow it for the statement's duration.
             expressions.map_definitions.extend(resolution.defs.iter().filter_map(|entry| {
-                use ae_resolve::TypeSpelling;
+                use ae_hir::resolver::TypeSpelling;
                 if !entry.kind.is_local() { return None }
                 let spelling = match &entry.inferred {
                     Some(TypeSpelling::Borrow { mutable: false, inner }) => Some(inner.as_ref()),
@@ -165,9 +165,9 @@ impl<'a> Parser<'a> {
             // field types for the read checks. Marked before the statement
             // walk, whose field-read checks consult this set.
             for definition in resolution.defs.iter().filter(|entry| {
-                entry.kind == ae_resolve::DefKind::Parameter || entry.kind == ae_resolve::DefKind::Binding
+                entry.kind == ae_hir::resolver::DefKind::Parameter || entry.kind == ae_hir::resolver::DefKind::Binding
             }) {
-                use ae_resolve::TypeSpelling;
+                use ae_hir::resolver::TypeSpelling;
                 // The spelling names the struct: a `Named` def of this module
                 // resolves through its def table, while an imported type is
                 // `Unknown("Name")` and names the registry entry directly.
@@ -203,7 +203,7 @@ impl<'a> Parser<'a> {
                     if !spelling.starts_with('[') { continue }
                     let is_array = spelling.contains(';');
                     if let Some(entry) = resolution.defs.iter().find(|entry| {
-                        entry.kind == ae_resolve::DefKind::Parameter && entry.range.start == parameter.name_range.start
+                        entry.kind == ae_hir::resolver::DefKind::Parameter && entry.range.start == parameter.name_range.start
                     }) {
                         if is_array {
                             expressions.array_definitions.insert(entry.id);

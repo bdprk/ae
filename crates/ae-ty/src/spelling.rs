@@ -1,7 +1,7 @@
 //! Editor-facing type spellings (ADR-0228, R3c step 1). The shape is the
 //! resolver's, not the compiler's concrete `TyKind`: names and `DefId`s only,
 //! because a spelling may not identify a concrete generic instance. The
-//! classifier itself stays in `ae-resolve`; this module owns the vocabulary
+//! classifier itself stays in `ae-hir::resolver`; this module owns the vocabulary
 //! so every crate that names a spelled type shares one definition.
 
 use crate::DefId;

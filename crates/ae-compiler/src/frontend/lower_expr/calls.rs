@@ -3,17 +3,31 @@ use crate::frontend::parser::SharedExpressionEffects;
 use crate::frontend::route_marks::*;
 use super::literals::vector_element_read_type;
 
+use ae_syntax::expression::Expression;
+
+struct PendingCall<'e> {
+    name: &'e str,
+    arguments: &'e [Expression],
+    signature: Signature,
+    end: usize,
+    args: Vec<Argument>,
+}
+
+enum CallStep<'e> {
+    Ready((Expr, Type)),
+    Pending(PendingCall<'e>),
+}
+
 impl<'a> Parser<'a> {
-    pub(super) fn lower_scalar_call(
+    fn lower_special_call(
         &mut self,
         expression: &ae_syntax::expression::Expression,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
-    ) -> Result<(Expr, Type), ae_span::Diagnostic> {
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
+    ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         let ExpressionKind::Call { callee, arguments } = &expression.kind else {
             unreachable!("lower_scalar_call is only called for a call expression")
         };
-        Ok({
         // A typed-only intrinsic (`ptr_write`, `ptr_drop_in_place`,
         // `bytes`): the typed expression parser owns the operational
         // checks and the shape. Bounded by the following operator.
@@ -23,7 +37,7 @@ impl<'a> Parser<'a> {
         if let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind
             && matches!(name.as_str(), "ptr_write" | "ptr_drop_in_place" | "bytes")
             && let Some(lowered) = self.lower_shared_intrinsic(name, expression, arguments, slots)? {
-                return Ok(lowered);
+                return Ok(Some(lowered));
             }
         // `tokenize(text, sep)` builds a cursor over a string
         // variable (or a struct's string field): the base's borrow and
@@ -32,14 +46,14 @@ impl<'a> Parser<'a> {
         if let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind
             && name == "tokenize"
             && let Some(lowered) = self.lower_shared_tokenize(expression, arguments, slots)? {
-                return Ok(lowered);
+                return Ok(Some(lowered));
             }
         if let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind
             && typed_intrinsic(name) {
             self.seek_scalar_offset(expression.range.start);
             let parsed = self.unsupported_expression()?;
             self.seek_scalar_offset(expression.range.end);
-            return Ok(parsed);
+            return Ok(Some(parsed));
         }
         // An enum variant with payload (`Shape::Circle(3)`): lower
         // the payload from the shared nodes. A qualified name that is
@@ -47,7 +61,7 @@ impl<'a> Parser<'a> {
         // the typed delegation below.
         if self.resolved_expressions().enum_constructors.contains(&expression.range.start)
             && let Some((value, ty)) = self.lower_shared_enum_construction(callee, arguments, slots)? {
-                return Ok((value, ty));
+                return Ok(Some((value, ty)));
             }
         // A bare generic-enum variant with a payload (`Result::Ok(1)`): the
         // spelling omits the type arguments, so the expected type must name
@@ -67,7 +81,7 @@ impl<'a> Parser<'a> {
         // an unknown method returns None so the typed postfix layer
         // still owns those diagnostics.
         if let Some((value, ty)) = self.lower_shared_associated_call(callee, arguments, expression)? {
-            return Ok((value, ty));
+            return Ok(Some((value, ty)));
         }
         // An associated call (`Point::new(1)`): the typed postfix layer
         // builds the instance and owns the pinned diagnostics. Bounded
@@ -79,23 +93,74 @@ impl<'a> Parser<'a> {
             self.seek_scalar_offset(expression.range.start);
             let parsed = self.unsupported_expression()?;
             self.seek_scalar_offset(expression.range.end);
-            return Ok(parsed);
+            return Ok(Some(parsed));
         }
         if let Some((value, ty)) = self.lower_scalar_method_call(expression, slots)? {
-            return Ok((value, ty));
+            return Ok(Some((value, ty)));
         }
         if let ExpressionKind::BracketedCallTarget { .. } = &callee.kind {
-            return self.lower_scalar_bracketed_call(expression, slots);
+            return self.lower_scalar_bracketed_call(expression, slots).map(Some);
         }
         if let Some((value, ty)) = self.lower_scalar_atom_call(expression, slots)? {
-            return Ok((value, ty));
+            return Ok(Some((value, ty)));
+        }
+        Ok(None)
+    }
+
+    pub(super) fn lower_scalar_call(
+        &mut self,
+        expression: &ae_syntax::expression::Expression,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
+    ) -> Result<(Expr, Type), ae_span::Diagnostic> {
+        use ae_syntax::expression::ExpressionKind;
+        let mut parents = Vec::<PendingCall<'_>>::new();
+        let mut step = self.begin_call(expression, slots)?;
+        loop {
+            let mut call = match step {
+                CallStep::Pending(call) => call,
+                CallStep::Ready(value) => {
+                    let Some(mut parent) = parents.pop() else { return Ok(value) };
+                    let i = parent.args.len();
+                    parent.args.push(self.finish_argument(parent.name, i, &parent.arguments[i],
+                        parent.signature.params[i], value)?);
+                    parent
+                }
+            };
+            if let Some(i) = self.advance_arguments(call.name, call.arguments,
+                &call.signature.params, slots, &mut [], &mut call.args)? {
+                let argument = &call.arguments[i];
+                parents.push(call);
+                step = if matches!(argument.kind, ExpressionKind::Call { .. }) {
+                    self.begin_call(argument, slots)?
+                } else {
+                    CallStep::Ready(self.lower_scalar_body_expression(argument, slots)?)
+                };
+            } else {
+                self.seek_scalar_offset(call.end);
+                let ret = call.signature.ret;
+                step = CallStep::Ready((self.call_at(call.end, call.signature.id, call.args, ret), ret));
+            }
+        }
+    }
+
+    fn begin_call<'e>(
+        &mut self,
+        expression: &'e Expression,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
+    ) -> Result<CallStep<'e>, ae_span::Diagnostic> {
+        use ae_syntax::expression::ExpressionKind;
+        let ExpressionKind::Call { callee, arguments } = &expression.kind else {
+            unreachable!("lower_scalar_call is only called for a call expression")
+        };
+        if let Some(value) = self.lower_special_call(expression, slots)? {
+            return Ok(CallStep::Ready(value));
         }
         let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind else {
             let (callee_expr, callee_ty) = self.lower_scalar_body_expression(callee, slots)?;
             if let Type::Fn(sig) = callee_ty {
                 let (args, ret) = self.lower_fn_sig_call_args("<fn>", sig, expression, arguments, slots)?;
                 self.seek_scalar_offset(expression.range.end);
-                return Ok((Expr::FnExprCall(Box::new(callee_expr), args, ret, sig), ret));
+                return Ok(CallStep::Ready((Expr::FnExprCall(Box::new(callee_expr), args, ret, sig), ret)));
             }
             return Err(self.error_at(callee.range.start, &format!("cannot call a value of type {}", callee_ty.name(self.tables.ctx))));
         };
@@ -118,7 +183,7 @@ impl<'a> Parser<'a> {
                 let gid = self.tables.generics.fn_names[name];
                 if let Some((call_expr, call_ret)) = self.try_lower_inferred_generic_call(name, gid, expression.range.start, expression.range.end, arguments, slots)? {
                     self.seek_scalar_offset(expression.range.end);
-                    return Ok((call_expr, call_ret));
+                    return Ok(CallStep::Ready((call_expr, call_ret)));
                 }
                 return Err(self.error_at(callee.range.start, &format!("'{name}' is a generic function; write its type arguments, e.g. {name}[i64](...)")).with_code("E0502"));
             }
@@ -134,16 +199,16 @@ impl<'a> Parser<'a> {
         if (signature.extern_c || self.tables.ctx.is_unsafe_fn(signature.id)) && self.guards.unsafe_depth == 0 {
             return Err(self.error_at(callee.range.start, &format!("call to unsafe function '{name}' requires 'unsafe'")).with_code("E0701"));
         }
-                        let args = self.lower_value_arguments(name, arguments, &signature.params, slots)?;
-        self.seek_scalar_offset(expression.range.end);
-        (self.call_at(expression.range.end, signature.id, args, signature.ret), signature.ret)
-        })
+        Ok(CallStep::Pending(PendingCall {
+            name, arguments, signature, end: expression.range.end,
+            args: Vec::with_capacity(arguments.len()),
+        }))
     }
 
     pub(super) fn lower_scalar_specialization(
         &mut self,
         expression: &ae_syntax::expression::Expression,
-        _slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        _slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         let ExpressionKind::Specialization { base, arguments } = &expression.kind else {
@@ -226,7 +291,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_scalar_bracketed_call(
         &mut self,
         expression: &ae_syntax::expression::Expression,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         let ExpressionKind::Call { callee, arguments } = &expression.kind else {
@@ -293,7 +358,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_scalar_atom_call(
         &mut self,
         expression: &ae_syntax::expression::Expression,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         let ExpressionKind::Call { callee, arguments } = &expression.kind else {

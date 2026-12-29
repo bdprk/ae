@@ -178,7 +178,7 @@ impl<'a> Parser<'a> {
         sig: usize,
         _expression: &ae_syntax::expression::Expression,
         arguments: &[ae_syntax::expression::Expression],
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Vec<Argument>, Type), ae_span::Diagnostic> {
         let (params, ret) = self.tables.ctx.fn_sig(sig);
         let mut args = Vec::with_capacity(arguments.len());

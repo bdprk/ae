@@ -44,8 +44,10 @@ pub(crate) fn describe_graph(root: &Path) -> Result<String, String> {
 /// package, so the same name reached through both source kinds is a duplicate
 /// identity even when the versions happen to match.
 pub(super) struct PackageIdentity {
-    version: Version,
-    manifest: PathBuf,
+    pub(super) version: Version,
+    pub(super) authority: std::collections::BTreeMap<String, bool>,
+    pub(super) forbid_unsafe: bool,
+    pub(super) manifest: PathBuf,
     registry: bool,
 }
 
@@ -160,6 +162,8 @@ impl PathGraph {
             self.packages.insert(package.name.clone(), PackageIdentity {
                 version: package.version,
                 manifest: path.clone(),
+                authority: package.authority,
+                forbid_unsafe: package.forbid_unsafe,
                 registry: is_cached_archive,
             });
         }
@@ -283,6 +287,7 @@ impl PathGraph {
             edges.push((alias, relative));
         }
         self.visiting.pop();
+        if package.forbid_unsafe { self.imports.forbid_unsafe(path.with_file_name("src")); }
         self.imports.insert_package(path.with_file_name("src"), imports, edition);
         self.visited.insert(path.clone(), package.version);
         if !is_cached_archive {

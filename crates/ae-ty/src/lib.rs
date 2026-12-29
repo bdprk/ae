@@ -13,6 +13,7 @@ pub mod intrinsic;
 pub mod numeric;
 pub mod op;
 pub mod spelling;
+pub mod thir;
 pub mod unify;
 
 pub use concrete::{accepts_value, TyKind, Type};

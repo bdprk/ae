@@ -39,6 +39,8 @@ pub(super) struct Manifest {
     // S3.2: `[dev-dependencies]` join the graph only for `ae test`, and only
     // from the root package. Same entry rules as `[dependencies]`.
     pub(super) dev_dependencies: toml::Table,
+    pub(super) forbid_unsafe: bool,
+    pub(super) authority: std::collections::BTreeMap<String, bool>,
     pub(super) digest: String,
 }
 
@@ -259,6 +261,27 @@ pub(super) fn parse_manifest_str(manifest: &Path, source: &str) -> Result<Manife
     }
 
     let name = name.to_owned();
+    let forbid_unsafe = match document.get("unsafe") {
+        None => false,
+        Some(value) => {
+            let table = value.as_table().ok_or_else(|| fail("expected an [unsafe] table"))?;
+            if let Some(key) = table.keys().find(|k| k.as_str() != "forbid") {
+                return Err(fail(&format!("unknown unsafe setting '{key}'")));
+            }
+            match table.get("forbid") {
+                None => false,
+                Some(v) => v.as_bool().ok_or_else(|| fail("unsafe.forbid must be a boolean"))?,
+            }
+        }
+    };
+    let mut authority = std::collections::BTreeMap::new();
+    if let Some(value) = document.get("authority") {
+        let table = value.as_table().ok_or_else(|| fail("expected an [authority] table"))?;
+        for (capability, enabled) in table {
+            let flag = enabled.as_bool().ok_or_else(|| fail(&format!("authority.{capability} must be a boolean")))?;
+            authority.insert(capability.clone(), flag);
+        }
+    }
     let mut dependencies = match document.remove("dependencies") {
         None => toml::Table::new(),
         Some(toml::Value::Table(table)) => table,
@@ -296,7 +319,7 @@ pub(super) fn parse_manifest_str(manifest: &Path, source: &str) -> Result<Manife
             return Err(fail(&format!("multiple active declarations for dependency '{alias}'")));
         }
     }
-    Ok(Manifest { name, version, edition, dependencies, dev_dependencies, digest: ae_compiler::sha256::hex(source.as_bytes()) })
+    Ok(Manifest { name, version, edition, forbid_unsafe, authority, dependencies, dev_dependencies, digest: ae_compiler::sha256::hex(source.as_bytes()) })
 }
 
 fn platform_matches(platform: &str) -> Option<bool> {

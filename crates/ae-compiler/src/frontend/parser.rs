@@ -103,8 +103,8 @@ impl<'a> Parser<'a> {
     /// panic.
     pub(super) fn resolved_slot(
         &self,
-        def: Option<&ae_resolve::DefId>,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        def: Option<&ae_hir::DefId>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
         offset: usize,
         name: &str,
     ) -> Result<(usize, Type), ae_span::Diagnostic> {
@@ -117,10 +117,10 @@ impl<'a> Parser<'a> {
 
     pub(super) fn resolved_definition(
         &self,
-        def: Option<&ae_resolve::DefId>,
+        def: Option<&ae_hir::DefId>,
         offset: usize,
         name: &str,
-    ) -> Result<ae_resolve::DefId, ae_span::Diagnostic> {
+    ) -> Result<ae_hir::DefId, ae_span::Diagnostic> {
         def.copied().ok_or_else(|| {
             self.error_at(offset, &format!("unknown variable '{name}'"))
                 .with_code("E0101")

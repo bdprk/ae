@@ -87,7 +87,7 @@ impl<'a> Parser<'a> {
         expression: &ae_syntax::expression::Expression,
         callee: &ae_syntax::expression::Expression,
         arguments: &[ae_syntax::expression::Expression],
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
         debug_assert!(RUNTIME_OBJECT_INTRINSICS.iter().all(|intrinsic| resolved_builtin(intrinsic.name())));
         self.seek_scalar_offset(callee.range.start);

@@ -16,6 +16,9 @@ use std::{fmt::Write as _, fs, path::{Path, PathBuf}, time::UNIX_EPOCH};
 
 use ae_compiler::{frontend, sha256};
 
+mod check;
+pub(crate) use check::check;
+
 /// Bumped when the entry layout changes; old entries then read as a miss
 /// instead of being misparsed.
 const FORMAT: &str = "1";
@@ -31,7 +34,7 @@ fn tool_identity(backend: &str, imports: &str) -> String {
             meta.len(),
             meta.modified().ok()
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_secs())
+                .map(|d| d.as_nanos())
                 .unwrap_or(0),
         ),
         None => (0, 0),

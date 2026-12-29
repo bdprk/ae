@@ -19,7 +19,7 @@ impl<'a> Parser<'a> {
         pointer: &str,
         pointer_range: &Range<usize>,
         value: &ae_syntax::expression::Expression,
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         self.seek_scalar_offset(statement.range.start);
         let (line, column) = self.position();
@@ -46,7 +46,7 @@ impl<'a> Parser<'a> {
         target: &ae_syntax::expression::Expression,
         operator: &Kind,
         value: &ae_syntax::expression::Expression,
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         if matches!(
             target.kind,

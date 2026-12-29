@@ -85,6 +85,13 @@ pub(super) fn take_ref(
             }
         }
     }
+    // Reborrowing &*r must preserve the original cell. Wrapping the
+    // referent again turns its aggregate into a nested Owner.
+    if matches!(place.projection.as_slice(), [ProjectionElem::Deref])
+        && let LocalSlot::Init(MirValue::Alias(cell)) = &slots[place.local.index()]
+    {
+        return Ok(MirValue::Alias(cell.clone()));
+    }
     let mut resolved_indices = Vec::new();
     for elem in &place.projection {
         if let ProjectionElem::Index(idx_local) = elem {

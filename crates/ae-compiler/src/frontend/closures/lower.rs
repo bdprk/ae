@@ -328,7 +328,7 @@ impl Parser<'_> {
         name: &str,
         call_offset: usize,
         arguments: &[ae_syntax::expression::Expression],
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
         let Some(&(_, _, Type::Closure(cid))) = self.bindings.names.get(name) else {
             return Err(self.fail(&format!("internal: '{name}' is not a closure")));

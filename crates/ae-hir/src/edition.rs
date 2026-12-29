@@ -7,6 +7,8 @@
 /// Supported AE language editions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Edition {
+    /// Both pre-1.0 editions accept lowercase container spellings.
+    Legacy,
     /// Frozen 1.0.x surface (`use "std/std/fs.ae"`, preset `*Result` enums).
     #[default]
     E2026,
@@ -15,8 +17,19 @@ pub enum Edition {
 }
 
 impl Edition {
+    pub const SUPPORTED: &[&str] = &["0.1", "0.2", "2026", "2027"];
+
+    pub fn requires_canonical_containers(self) -> bool {
+        self != Self::Legacy
+    }
+
+    pub fn name(self) -> &'static str {
+        self.as_str()
+    }
+
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim() {
+            "0.1" | "0.2" => Some(Self::Legacy),
             "2026" => Some(Self::E2026),
             "2027" => Some(Self::E2027),
             _ => None,
@@ -25,6 +38,7 @@ impl Edition {
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Legacy => "0.2",
             Self::E2026 => "2026",
             Self::E2027 => "2027",
         }
@@ -67,6 +81,11 @@ mod tests {
 
     #[test]
     fn edition_roundtrips_and_normalizes_legacy_std_paths() {
+        for old in ["0.1", "0.2"] {
+            assert_eq!(Edition::parse(old), Some(Edition::Legacy));
+        }
+        assert!(!Edition::Legacy.requires_canonical_containers());
+        assert!(Edition::E2026.requires_canonical_containers());
         assert_eq!(Edition::parse("2026"), Some(Edition::E2026));
         assert_eq!(Edition::parse("2027"), Some(Edition::E2027));
         assert_eq!(Edition::parse("2099"), None);

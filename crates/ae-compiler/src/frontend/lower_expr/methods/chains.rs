@@ -7,7 +7,7 @@ impl<'a> Parser<'a> {
         base: &ae_syntax::expression::Expression,
         method: &str,
         arguments: &[ae_syntax::expression::Expression],
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
         let Some(receiver_ty) = self.chain_return_type(base) else {
             return Ok(None);
@@ -116,7 +116,7 @@ impl<'a> Parser<'a> {
         name: &str,
         expression: &ae_syntax::expression::Expression,
         arguments: &[ae_syntax::expression::Expression],
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
         match name {
             "ptr_write" => {
@@ -177,7 +177,7 @@ impl<'a> Parser<'a> {
         &mut self,
         expression: &ae_syntax::expression::Expression,
         arguments: &[ae_syntax::expression::Expression],
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
         if arguments.len() != 2 {
             return Ok(None);
@@ -222,7 +222,7 @@ impl<'a> Parser<'a> {
         receiver: Expr,
         arguments: &[ae_syntax::expression::Expression],
         expression: &ae_syntax::expression::Expression,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
         let trait_def = self.tables.generics.traits.get(tid).cloned()
             .ok_or_else(|| self.fail("unknown trait for dynamic dispatch"))?;

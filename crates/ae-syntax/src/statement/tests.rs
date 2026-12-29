@@ -143,3 +143,16 @@ fn a_statement_cannot_swallow_the_next_one() {
     assert_eq!(failure.code.as_deref(), Some("E0011"));
     assert!(failure.message.contains("expected expression"));
 }
+
+#[test]
+fn nested_blocks_and_calls_share_the_default_stack() {
+    let source = format!(
+        "{{ {} print({}1{}); {} }}",
+        "if true {".repeat(63),
+        "id(".repeat(63),
+        ")".repeat(63),
+        "}".repeat(63)
+    );
+    let tokens = crate::lex_diagnostic(&source).unwrap();
+    parse_block("nested.ae", &source, &tokens, 0).unwrap();
+}

@@ -178,11 +178,8 @@ class RealWorkspaceSmokeTests(unittest.TestCase):
         root = pathlib.Path(__file__).resolve().parent.parent
         report = arch_lint.run_lint(root)
         self.assertTrue(report["ok"], msg="\n".join(report["violations"]))
-        # The two known deep-recursion fallbacks must stay ratcheted.
-        self.assertEqual(
-            sorted(arch_lint.STACK_BUDGET_RATCHET),
-            ["crates/ae-compiler/src/frontend/driver.rs", "src/main.rs"],
-        )
+        self.assertEqual(arch_lint.STACK_BUDGET_RATCHET, {})
+        self.assertEqual(report["thread_stacks"]["stack_calls"], 0)
 
 
 if __name__ == "__main__":

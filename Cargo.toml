@@ -7,15 +7,13 @@ edition = "2024"
 ae-compiler = { path = "crates/ae-compiler" }
 ae-codegen-wasm = { path = "crates/ae-codegen-wasm" }
 ae-syntax = { path = "crates/ae-syntax" }
-ae-resolve = { path = "crates/ae-resolve" }
 ae-hir = { path = "crates/ae-hir" }
-ae-query = { path = "crates/ae-query" }
 ae-lsp = { path = "crates/ae-lsp" }
 toml = { version = "1", default-features = false, features = ["parse", "serde"] }
 
 [workspace]
-members = ["crates/ae-compiler", "crates/ae-syntax", "crates/ae-resolve", "crates/ae-span", "crates/ae-ty", "crates/ae-hir", "crates/ae-typeck", "crates/ae-mir", "crates/ae-layout", "crates/ae-query", "crates/ae-codegen-c", "crates/ae-codegen-wasm", "crates/ae-lsp"]
-default-members = [".", "crates/ae-compiler", "crates/ae-syntax", "crates/ae-resolve", "crates/ae-span", "crates/ae-ty", "crates/ae-hir", "crates/ae-typeck", "crates/ae-mir", "crates/ae-layout", "crates/ae-query", "crates/ae-codegen-c", "crates/ae-codegen-wasm", "crates/ae-lsp"]
+members = ["crates/ae-compiler", "crates/ae-syntax", "crates/ae-span", "crates/ae-ty", "crates/ae-hir", "crates/ae-typeck", "crates/ae-mir", "crates/ae-layout", "crates/ae-query", "crates/ae-codegen-c", "crates/ae-codegen-wasm", "crates/ae-lsp"]
+default-members = [".", "crates/ae-compiler", "crates/ae-syntax", "crates/ae-span", "crates/ae-ty", "crates/ae-hir", "crates/ae-typeck", "crates/ae-mir", "crates/ae-layout", "crates/ae-query", "crates/ae-codegen-c", "crates/ae-codegen-wasm", "crates/ae-lsp"]
 resolver = "3"
 
 # Keep build artifacts small. The full debuginfo + incremental cache in the dev

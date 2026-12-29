@@ -13,7 +13,7 @@ impl<'a> Parser<'a> {
         expression: &ae_syntax::expression::Expression,
         callee: &ae_syntax::expression::Expression,
         arguments: &[ae_syntax::expression::Expression],
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
         (|| -> Result<(Expr, Type), ae_span::Diagnostic> {
             self.seek_scalar_offset(callee.range.start);

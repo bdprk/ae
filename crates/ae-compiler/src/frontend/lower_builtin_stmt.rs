@@ -6,7 +6,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_handle_builtin_statement(
         &mut self,
         statement: &ae_syntax::statement::Statement,
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         let (builtin, call) = handle_statement_builtin(statement).expect("handle builtin eligibility");
@@ -79,7 +79,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_vector_builtin_statement(
         &mut self,
         statement: &ae_syntax::statement::Statement,
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         let resolved_cell = Rc::clone(&self.bindings.resolved_expressions);

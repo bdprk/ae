@@ -7,44 +7,45 @@ pub fn check_path(path: &Path) -> Result<(), String> {
 pub fn check_path_with_imports(path: &Path, imports: &PackageImports) -> Result<(), String> {
     let program = load_program_with_imports(path, imports)?;
     super::super::mir_pure::compile_program_pure_mir_bodies(&program)?;
-    verify_query_engine(path);
+    verify_query_engine(path, imports);
     Ok(())
 }
 
-/// M5.3 rehearsal (AE_QUERY_VERIFY=1): the incremental query engine runs its
-/// parse/interface/check queries over the entry file and its direct imports,
-/// so the engine's dependency recording and fingerprints are exercised on the
-/// same sources the compiler accepts. A failure is reported as an internal
-/// note naming the file, like the pure-route rehearsal; the default route
-/// never pays the cost (an environment variable).
-pub(super) fn verify_query_engine(path: &Path) {
+/// Register direct inputs using the same std redirects and package aliases
+/// as compilation. Multiple spellings of one module share a dependency.
+pub fn query_inputs(path: &Path, imports: &PackageImports) -> Result<(ae_query::QueryDb, ae_query::FileId), String> {
+    let read = |p: &Path| std::fs::read_to_string(p)
+        .map_err(|e| format!("cannot read {}: {e}", p.display()));
+    let canonical = |p: &Path| p.canonicalize()
+        .map_err(|e| format!("cannot resolve {}: {e}", p.display()));
+    let entry = ae_query::FileId(0);
+    let mut db = ae_query::QueryDb::new();
+    db.set_source(entry, path.display().to_string(), read(path)?);
+    let root = canonical(path)?;
+    let mut seen = std::collections::HashSet::new();
+    let first = db.parse_file(entry).map_err(|e| e.to_string())?;
+    for (index, import) in first.imports.iter().enumerate() {
+        let resolved = imports.resolve_import(path, &root, import)?;
+        if !seen.insert(canonical(&resolved)?) {
+            continue;
+        }
+        let imported = ae_query::FileId((index + 1) as u32);
+        db.set_source(imported, resolved.display().to_string(), read(&resolved)?);
+        db.register_import(entry, imported);
+    }
+    Ok((db, entry))
+}
+
+fn verify_query_engine(path: &Path, imports: &PackageImports) {
     if std::env::var("AE_QUERY_VERIFY").as_deref() != Ok("1") {
         return;
     }
-    let Ok(text) = std::fs::read_to_string(path) else { return };
-    let mut db = ae_query::QueryDb::new();
-    let entry = ae_query::FileId(0);
-    db.set_source(entry, path.display().to_string(), text);
-    let Ok(first) = db.parse_file(entry) else {
-        eprintln!("ae: internal: the query engine cannot parse {}", path.display());
-        return;
-    };
-    let base = path.parent().unwrap_or_else(|| Path::new("."));
-    for (index, import) in first.imports.iter().enumerate() {
-        let resolved = base.join(import);
-        let Ok(imported_text) = std::fs::read_to_string(&resolved) else { continue };
-        let imported = ae_query::FileId((index + 1) as u32);
-        db.set_source(imported, resolved.display().to_string(), imported_text);
-        db.register_import(entry, imported);
-    }
-    if let Err(err) = db.check_file(entry) {
-        eprintln!(
-            "ae: internal: the query engine disagrees with the accepted program {}: {err}",
-            path.display()
-        );
+    let result = query_inputs(path, imports)
+        .and_then(|(mut db, entry)| db.check_file(entry).map_err(|e| e.to_string()));
+    if let Err(err) = result {
+        eprintln!("ae: internal: query verification failed for {}: {err}", path.display());
     }
 }
-
 
 // A lexically invalid file can still expose imports that precede the first
 // error. Only use a complete prefix that independently lexes and whose use
@@ -94,7 +95,7 @@ pub(in super::super) fn collect_import_lex_errors(entry: &Path, imports: &Packag
     while let Some(frame) = stack.last_mut() {
         if let Some(import) = frame.uses.get(frame.next_import) {
             frame.next_import += 1;
-            let Ok(child) = resolve_import(&frame.path, &frame.canonical, import, imports) else { continue; };
+            let Ok(child) = imports.resolve_import(&frame.path, &frame.canonical, import) else { continue; };
             let canonical = std::fs::canonicalize(&child).ok();
             let was_visited = canonical.as_ref().is_some_and(|path| visited.contains_key(path));
             match begin_file(&child, imports, &mut visited, false, &stack) {

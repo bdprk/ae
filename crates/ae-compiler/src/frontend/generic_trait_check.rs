@@ -231,7 +231,7 @@ impl<'a> Checker<'a> {
                     self.check_block(&arm.body)?;
                 }
             }
-            StatementKind::Unsafe(body) => {
+            StatementKind::Unsafe(body) | StatementKind::Defer(body) => {
                 self.check_block(body)?;
             }
             StatementKind::Break | StatementKind::Continue => {}

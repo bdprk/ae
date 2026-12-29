@@ -1,5 +1,5 @@
 use "std/std/term.ae";
-use "std/std/json_rpc.ae";
+use "std/std/json.ae";
 use "std/core/json_value.ae";
 use "std/core/unicode_width.ae";
 use "std/std/base64.ae";
@@ -7,7 +7,6 @@ use "std/alloc/bytes.ae";
 use "std/std/gzip.ae";
 use "std/std/deflate.ae";
 use "std/std/fs.ae";
-use "std/std/jsonl.ae";
 use "std/std/gitignore.ae";
 use "std/std/text.ae";
 use "std/std/pad_display.ae";

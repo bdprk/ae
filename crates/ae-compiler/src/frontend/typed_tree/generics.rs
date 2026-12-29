@@ -266,41 +266,41 @@ pub(in crate::frontend) struct ResolvedExpressions {
     pub(in crate::frontend) pointer_store_names: HashMap<usize, String>,
     pub(in crate::frontend) match_patterns: HashMap<usize, ae_syntax::pattern::Pattern>,
     pub(in crate::frontend) scalar_bodies: HashMap<usize, std::sync::Arc<[ae_syntax::statement::Statement]>>,
-    pub(in crate::frontend) scalar_definitions: HashMap<usize, ae_resolve::DefId>,
-    pub(in crate::frontend) scalar_reads: HashMap<usize, ae_resolve::DefId>,
+    pub(in crate::frontend) scalar_definitions: HashMap<usize, ae_hir::DefId>,
+    pub(in crate::frontend) scalar_reads: HashMap<usize, ae_hir::DefId>,
     pub(in crate::frontend) scalar_pointer_receivers: HashSet<usize>,
     pub(in crate::frontend) scalar_address_casts: HashSet<usize>,
-    pub(in crate::frontend) vector_definitions: HashSet<ae_resolve::DefId>,
-    pub(in crate::frontend) owned_vectors: HashSet<ae_resolve::DefId>,
+    pub(in crate::frontend) vector_definitions: HashSet<ae_hir::DefId>,
+    pub(in crate::frontend) owned_vectors: HashSet<ae_hir::DefId>,
     /// A local bound from a generic struct literal or constructor, kept as
     /// its template and source-spelled type arguments: the field walk types
     /// one field's payload from them without instantiating a layout
     /// (stateless, so the index does not depend on parse order).
-    pub(in crate::frontend) generic_struct_bindings: HashMap<ae_resolve::DefId, (usize, Vec<ShapeArg>)>,
-    pub(in crate::frontend) owned_text_bindings: HashSet<ae_resolve::DefId>,
-    pub(in crate::frontend) enum_bindings: HashSet<ae_resolve::DefId>,
+    pub(in crate::frontend) generic_struct_bindings: HashMap<ae_hir::DefId, (usize, Vec<ShapeArg>)>,
+    pub(in crate::frontend) owned_text_bindings: HashSet<ae_hir::DefId>,
+    pub(in crate::frontend) enum_bindings: HashSet<ae_hir::DefId>,
     pub(in crate::frontend) enum_constructors: HashSet<usize>,
-    pub(in crate::frontend) token_cursor_definitions: HashSet<ae_resolve::DefId>,
-    pub(in crate::frontend) scalar_expression_types: HashMap<std::ops::Range<usize>, ae_resolve::resolve::ExpressionType>,
-    pub(in crate::frontend) scalar_writes: HashMap<usize, ae_resolve::DefId>,
+    pub(in crate::frontend) token_cursor_definitions: HashSet<ae_hir::DefId>,
+    pub(in crate::frontend) scalar_expression_types: HashMap<std::ops::Range<usize>, ae_hir::resolver::resolve::ExpressionType>,
+    pub(in crate::frontend) scalar_writes: HashMap<usize, ae_hir::DefId>,
     /// Reads of an owned string through a closure capture slot.
     pub(in crate::frontend) closure_capture_reads: HashSet<usize>,
-    pub(in crate::frontend) array_definitions: HashSet<ae_resolve::DefId>,
+    pub(in crate::frontend) array_definitions: HashSet<ae_hir::DefId>,
     // A `&[T]` slice parameter (ADR-0236): a view, so a bare name is not a
     // value, but it may be forwarded to a slice parameter by name.
-    pub(in crate::frontend) slice_definitions: HashSet<ae_resolve::DefId>,
-    pub(in crate::frontend) struct_definitions: HashSet<ae_resolve::DefId>,
+    pub(in crate::frontend) slice_definitions: HashSet<ae_hir::DefId>,
+    pub(in crate::frontend) struct_definitions: HashSet<ae_hir::DefId>,
     /// The struct name each struct-typed local or parameter spells, resolved
     /// through the registry: a `Named` spelling reaches this module's def
     /// table, while an imported type (`Unknown`) names the struct directly.
-    pub(in crate::frontend) struct_definition_names: HashMap<ae_resolve::DefId, String>,
+    pub(in crate::frontend) struct_definition_names: HashMap<ae_hir::DefId, String>,
     /// Struct-typed bindings that hold the struct by value (spelled `Named`,
     /// not borrowed). `return binding;` moves one out of the body.
-    pub(in crate::frontend) owned_struct_bindings: HashSet<ae_resolve::DefId>,
+    pub(in crate::frontend) owned_struct_bindings: HashSet<ae_hir::DefId>,
     /// Locals bound to a struct *borrow* (`r: &Rect`): a value-position read
     /// is the typed route's "cannot store a borrowed struct in a variable"
     /// error, so the scan admits the read for the binding arm to answer.
-    pub(in crate::frontend) struct_borrow_reads: HashSet<ae_resolve::DefId>,
+    pub(in crate::frontend) struct_borrow_reads: HashSet<ae_hir::DefId>,
     /// Statement-level errors the shared module parse recovered from, keyed
     /// by the body's opening brace (the same key a collected body uses). The
     /// deny switch reports the shared diagnostic for that body; the default
@@ -332,24 +332,24 @@ pub(in crate::frontend) struct ResolvedExpressions {
     /// Locals that own a string by value: a `string` parameter or a binding
     /// initialized from a text literal. A construction may move one into an
     /// owned field.
-    pub(in crate::frontend) owned_string_bindings: HashSet<ae_resolve::DefId>,
+    pub(in crate::frontend) owned_string_bindings: HashSet<ae_hir::DefId>,
     /// Local bindings and parameters whose spelling is a map (`Composite`
     /// family "map"): map builtins and `m[key] = v` stores borrow them.
-    pub(in crate::frontend) map_definitions: HashSet<ae_resolve::DefId>,
+    pub(in crate::frontend) map_definitions: HashSet<ae_hir::DefId>,
     /// Locals whose spelling is `fn(T, …) -> R`: a call through the value
     /// lowers as `Expr::FnCall` on the binding's slot.
-    pub(in crate::frontend) fn_value_bindings: HashSet<ae_resolve::DefId>,
+    pub(in crate::frontend) fn_value_bindings: HashSet<ae_hir::DefId>,
     /// Bindings initialized by a closure literal: a call on such a name is a
     /// closure call (captures read at the call site), not a plain function.
-    pub(in crate::frontend) closure_bindings: HashSet<ae_resolve::DefId>,
+    pub(in crate::frontend) closure_bindings: HashSet<ae_hir::DefId>,
     /// Bindings initialized by an explicit generic call (`let x = f[T](..)`) or
     /// a method call (`let x = r.shifted(..)`): the concrete return type exists
     /// only at lowering time, so field and method use of such a local is
     /// admitted permissively there.
-    pub(in crate::frontend) generic_call_bindings: HashSet<ae_resolve::DefId>,
+    pub(in crate::frontend) generic_call_bindings: HashSet<ae_hir::DefId>,
     /// Call sites whose callee is a local binding (a function value): the
     /// callee offset names the def.
-    pub(in crate::frontend) call_definitions: HashMap<usize, ae_resolve::DefId>,
+    pub(in crate::frontend) call_definitions: HashMap<usize, ae_hir::DefId>,
     /// Stores of an owned value into a `string` field through a `&mut`
     /// receiver (`p.buf = ...`): the codegen releases the old value first
     /// and consumes the right-hand side.

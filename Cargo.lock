@@ -10,8 +10,6 @@ dependencies = [
  "ae-compiler",
  "ae-hir",
  "ae-lsp",
- "ae-query",
- "ae-resolve",
  "ae-syntax",
  "toml",
 ]
@@ -41,21 +39,23 @@ name = "ae-compiler"
 version = "0.1.1"
 dependencies = [
  "ae-codegen-c",
+ "ae-hir",
  "ae-layout",
  "ae-mir",
  "ae-query",
- "ae-resolve",
  "ae-span",
  "ae-syntax",
  "ae-ty",
+ "ae-typeck",
 ]
 
 [[package]]
 name = "ae-hir"
 version = "0.1.1"
 dependencies = [
- "ae-resolve",
+ "ae-span",
  "ae-syntax",
+ "ae-ty",
 ]
 
 [[package]]
@@ -91,15 +91,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ae-resolve"
-version = "0.1.1"
-dependencies = [
- "ae-span",
- "ae-syntax",
- "ae-ty",
-]
-
-[[package]]
 name = "ae-span"
 version = "0.1.1"
 
@@ -114,7 +105,7 @@ dependencies = [
 name = "ae-ty"
 version = "0.1.1"
 dependencies = [
- "ae-syntax",
+ "ae-span",
 ]
 
 [[package]]

@@ -1,132 +1,7 @@
 use super::*;
 use ae_syntax::module::parse_use_headers;
-use std::path::PathBuf;
 
-mod std_roots;
-use std_roots::{local_std_root, standard_library_roots};
-
-// Leading `use "path";` headers. Parsed from tokens before the Parser owns
-// the shared function table, so imports can be loaded depth-first.
-//
-// Besides the alias maps, each package source root records its language
-// edition (roadmap D3): a 2026 package parses with the canonical container
-// grammar while a 0.x dependency keeps its legacy spelling.
-#[derive(Debug, Clone, Default)]
-pub struct PackageImports {
-    aliases: std::collections::BTreeMap<PathBuf, std::collections::BTreeMap<String, PathBuf>>,
-    editions: std::collections::BTreeMap<PathBuf, Edition>,
-}
-
-impl PackageImports {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn insert_package(&mut self, root: PathBuf, aliases: std::collections::BTreeMap<String, PathBuf>, edition: Edition) {
-        self.editions.insert(root.clone(), edition);
-        self.aliases.insert(root, aliases);
-    }
-
-    fn is_empty(&self) -> bool {
-        self.aliases.is_empty() && self.editions.is_empty()
-    }
-
-    /// The edition of the package whose source root contains `path`; the
-    /// longest matching root wins so nested package directories behave.
-    pub fn edition_for(&self, path: &Path) -> Option<Edition> {
-        // Only the canonical path decides: an import written as
-        // `src/../../../../std/...` lexically starts with the package root but
-        // is not inside it, and must keep the imported module's own edition.
-        let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-        self.editions.iter()
-            .filter(|(root, _)| canonical.starts_with(root))
-            .max_by_key(|(root, _)| root.components().count())
-            .map(|(_, edition)| *edition)
-    }
-
-    fn parse_headers(
-        &self,
-        path: &Path,
-        file: &str,
-        source: &str,
-        tokens: &[ae_syntax::Token],
-    ) -> Result<ae_syntax::module::UseHeaders, ae_span::Diagnostic> {
-        // Standalone files have no manifest and may be produced by ae fix.
-        let structured = matches!(self.edition_for(path), None | Some(Edition::E2027));
-        ae_syntax::module::parse_module_imports(file, source, tokens, structured)
-    }
-
-    fn resolve(&self, canonical: &Path, alias: &str) -> Option<PathBuf> {
-        self.aliases.iter()
-            .filter(|(root, _)| canonical.starts_with(root))
-            .max_by_key(|(root, _)| root.components().count())
-            .and_then(|(_, aliases)| aliases.get(alias))
-            .cloned()
-    }
-}
-
-/// Plan §5.1 compatibility: a std module merged into a higher-cohesion module
-/// keeps its historical import path resolving through this map, so frozen
-/// Edition 2026 sources (which may not be modified) never break. Embedded at
-/// build time from `spec/std-path-map.txt`; an empty map is a no-op.
-fn parse_std_path_map(text: &str) -> std::collections::HashMap<String, String> {
-    text.lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                return None;
-            }
-            let (old, new) = line.split_once("->")?;
-            Some((old.trim().to_owned(), new.trim().to_owned()))
-        })
-        .collect()
-}
-
-fn std_path_map() -> &'static std::collections::HashMap<String, String> {
-    static MAP: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
-    MAP.get_or_init(|| parse_std_path_map(include_str!("../../../../spec/std-path-map.txt")))
-}
-
-// Search each checkout as a unit. An installation that still ships an old
-// module must not take precedence over the project's replacement for it.
-fn resolve_std_import(import: &str, roots: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
-    let rest = import.strip_prefix("std/")?;
-    for root in roots {
-        let direct = root.join(rest);
-        if direct.is_file() {
-            return Some(direct);
-        }
-        if let Some(mapped) = std_path_map().get(import) {
-            let target = root.join(mapped);
-            if target.is_file() {
-                return Some(target);
-            }
-        }
-    }
-    None
-}
-
-fn resolve_import(file: &Path, canonical: &Path, import: &str, imports: &PackageImports) -> Result<PathBuf, FrontendError> {
-    let Some(alias) = import.strip_prefix('@') else {
-        let parent = file.parent().unwrap_or(Path::new("."));
-        let relative = parent.join(import);
-        if import.starts_with("std/") && !relative.exists() {
-            // Discover installation roots only if local resolution fails.
-            let roots = local_std_root(parent)
-                .into_iter()
-                .chain(std::iter::once_with(standard_library_roots).flatten());
-            if let Some(path) = resolve_std_import(import, roots) {
-                return Ok(path);
-            }
-        }
-        return Ok(relative);
-    };
-    if imports.is_empty() {
-        return Ok(file.parent().unwrap_or(Path::new(".")).join(import));
-    }
-    imports.resolve(canonical, alias)
-        .ok_or_else(|| FrontendError::Legacy(format!("{}: unknown package dependency '{alias}'", file.display())))
-}
+pub use ae_hir::PackageImports;
 
 #[allow(dead_code, clippy::too_many_arguments)] // exercised by in-memory unit tests
 pub(super) fn parse_source(file: &str, source: &str, shared: &mut SharedFunctions, structs: &mut Vec<StructDef>, struct_names: &mut HashMap<String, usize>, enums: &mut Vec<EnumDef>, enum_names: &mut HashMap<String, usize>, generics: &mut Generics, ctx: &mut CompileContext, next_id: &mut usize) -> Result<Vec<Function>, FrontendDiagnostic> {
@@ -369,6 +244,8 @@ fn begin_file(path: &Path, imports: &PackageImports, visited: &mut HashMap<std::
         ae_syntax::LexOutcome::Recovered(tokens, diagnostics) => (tokens, Some(diagnostics)),
         ae_syntax::LexOutcome::Fatal(diagnostics) => return Err(FrontendError::LexDiagnostics(spell(diagnostics))),
     };
+    imports.check_unsafe_policy(&canonical, &file, &source, &owned_tokens)
+        .map_err(FrontendError::Diagnostic)?;
     let tokens = Rc::new(owned_tokens);
     let uses = imports.parse_headers(path, &file, &source, &tokens).map_err(FrontendError::Diagnostic)?;
     if let Some(diagnostics) = recovered_diagnostics {
@@ -381,19 +258,35 @@ fn begin_file(path: &Path, imports: &PackageImports, visited: &mut HashMap<std::
     Ok(Some(LoadingFile { canonical, path: path.to_owned(), source, file, lex_diagnostics, tokens, uses: uses.paths, next_import: 0, body_start: uses.body_start }))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn load_file(path: &Path, root: &Path, visited: &mut HashMap<std::path::PathBuf, ModuleState>, shared: &mut SharedFunctions, structs: &mut Vec<StructDef>, struct_names: &mut HashMap<String, usize>, enums: &mut Vec<EnumDef>, enum_names: &mut HashMap<String, usize>, generics: &mut Generics, ctx: &mut CompileContext, next_id: &mut usize, out: &mut Vec<Vec<Function>>, mains: &mut usize, modules: &mut Vec<ModuleInfo>, recover: bool) -> Result<(), FrontendError> {
-    let Some(first) = begin_file(path, ctx.package_imports(), visited, true, &[])? else { return Ok(()) };
+mod incremental;
+pub use incremental::{CheckReuse, check_incremental};
+
+fn walk_modules(
+    path: &Path,
+    imports: &PackageImports,
+    mut visit: impl FnMut(LoadingFile) -> Result<(), FrontendError>,
+) -> Result<(), FrontendError> {
+    let mut visited = HashMap::new();
+    let Some(first) = begin_file(path, imports, &mut visited, true, &[])? else { return Ok(()) };
     let mut stack = vec![first];
     while let Some(frame) = stack.last_mut() {
         if let Some(import) = frame.uses.get(frame.next_import) {
             frame.next_import += 1;
 
-            let child = resolve_import(&frame.path, &frame.canonical, import, ctx.package_imports())?;
-            if let Some(next) = begin_file(&child, ctx.package_imports(), visited, false, &stack)? { stack.push(next); }
+            let child = imports.resolve_import(&frame.path, &frame.canonical, import)?;
+            if let Some(next) = begin_file(&child, imports, &mut visited, false, &stack)? { stack.push(next); }
             continue;
         }
         let frame = stack.pop().expect("stack is nonempty");
+        visited.insert(frame.canonical.clone(), ModuleState::Loaded);
+        visit(frame)?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn load_file(path: &Path, root: &Path, imports: &PackageImports, mut snapshot: Option<&mut incremental::Snapshot>, shared: &mut SharedFunctions, structs: &mut Vec<StructDef>, struct_names: &mut HashMap<String, usize>, enums: &mut Vec<EnumDef>, enum_names: &mut HashMap<String, usize>, generics: &mut Generics, ctx: &mut CompileContext, next_id: &mut usize, out: &mut Vec<Vec<Function>>, mains: &mut usize, modules: &mut Vec<ModuleInfo>, recover: bool) -> Result<(), FrontendError> {
+    walk_modules(path, imports, |frame| {
         let package_edition = ctx.package_imports().edition_for(&frame.path);
         let edition = ctx.edition_for(&frame.path);
         ctx.set_current_edition(edition);
@@ -409,6 +302,7 @@ fn load_file(path: &Path, root: &Path, visited: &mut HashMap<std::path::PathBuf,
                         &format!("the lowercase '{spelling}' spelling is not available in edition {}; write {hint} (run `ae fix {fix}` to rewrite old sources)", edition.name()),
                     )));
                 }
+                ctx.emitted_warning = true;
                 eprintln!("ae: warning: {}: lowercase container spellings are deprecated; use Vec[T]/Map[K, V] and edition 2026", frame.file);
             }
         }
@@ -433,6 +327,10 @@ fn load_file(path: &Path, root: &Path, visited: &mut HashMap<std::path::PathBuf,
             }
             Err(first) => return Err(FrontendError::Diagnostic(first)),
         };
+        let digest = crate::sha256::hex(frame.source.as_bytes());
+        if let Some(cache) = snapshot.as_deref_mut() {
+            cache.record(&frame, &digest, &declarations);
+        }
         let snapshot = recover.then(|| RecoveryState::capture(&parser));
         let functions = match parser.program(&declarations) {
             Ok(functions) => functions,
@@ -464,12 +362,11 @@ fn load_file(path: &Path, root: &Path, visited: &mut HashMap<std::path::PathBuf,
             raw: frame.file,
             label: module_label(&frame.path, root),
             path: frame.path.clone(),
-            digest: crate::sha256::hex(frame.source.as_bytes()),
+            digest,
             uses: frame.uses.iter().map(|u| u.replace('\\', "/")).collect(),
         });
-        visited.insert(frame.canonical, ModuleState::Loaded);
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 pub(super) struct Loaded {
@@ -480,8 +377,11 @@ pub(super) struct Loaded {
 }
 
 pub(super) fn load_program_full(entry: &Path, recover: bool, imports: &PackageImports) -> Result<Loaded, FrontendError> {
+    load_program_recording(entry, recover, imports, None)
+}
+
+fn load_program_recording(entry: &Path, recover: bool, imports: &PackageImports, snapshot: Option<&mut incremental::Snapshot>) -> Result<Loaded, FrontendError> {
     let root = entry.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let mut visited = HashMap::new();
     let mut shared: SharedFunctions = HashMap::new();
     let mut structs: Vec<StructDef> = prelude_payload_structs();
     let mut struct_names: HashMap<String, usize> = HashMap::new();
@@ -496,7 +396,7 @@ pub(super) fn load_program_full(entry: &Path, recover: bool, imports: &PackageIm
     let mut files = Vec::new();
     let mut mains = 0usize;
     let mut modules = Vec::new();
-    load_file(entry, root, &mut visited, &mut shared, &mut structs, &mut struct_names, &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id, &mut files, &mut mains, &mut modules, recover)?;
+    load_file(entry, root, imports, snapshot, &mut shared, &mut structs, &mut struct_names, &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id, &mut files, &mut mains, &mut modules, recover)?;
     if mains != 1 { return Err(format!("program must define exactly one main function (found {mains})").into()); }
     let program = Program { files, structs, enums, ctx };
     // The CFG move walk re-derives the parser's move verdicts on the graph.

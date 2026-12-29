@@ -296,6 +296,24 @@ fn block_variables_do_not_escape() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("unknown variable 'secret'"));
 }
 #[test]
+fn cli_handles_combined_nesting_on_the_main_stack() {
+    for (expr, expected) in [
+        (format!("{}1{}", "(".repeat(127), ")".repeat(127)), "1"),
+        (format!("{}1{}", "id(".repeat(63), ")".repeat(63)), "1"),
+        (format!("{}1", "1+".repeat(127)), "128"),
+        (format!("{}1", "- ".repeat(127)), "-1"),
+    ] {
+        let src = format!(
+            "fn id(x: i64) -> i64 {{return x;}} fn main() {{ {} print({expr}); {} }}",
+            "if true {".repeat(63), "}".repeat(63)
+        );
+        let out = execute(&src);
+        assert!(out.status.success(), "{expr}: {out:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), expected);
+    }
+}
+
+#[test]
 fn excessive_nesting_returns_diagnostic_instead_of_crashing() {
     let nested = format!("fn main() {{ print({}1{}); }}", "(".repeat(300), ")".repeat(300));
     let output = execute(&nested);
@@ -9816,7 +9834,7 @@ fn resolver_agrees_with_the_compiler_on_accepted_programs() {
                 // Imports are followed the way the CLI does: the imports'
                 // pub items become visible, so an accepted multi-file
                 // program resolves without unknowns.
-                let resolution = match ae_resolve::load_and_resolve(&path) {
+                let resolution = match ae_hir::resolver::load_and_resolve(&path) {
                     Ok((_, resolution)) => resolution,
                     Err(error) => {
                         failures.push(format!("{label}: the resolver cannot process an accepted program: {error}"));
@@ -9829,7 +9847,7 @@ fn resolver_agrees_with_the_compiler_on_accepted_programs() {
                 }
                 for function in &resolution.functions {
                     for occurrence in &function.occurrences {
-                        if matches!(occurrence.role, ae_resolve::Role::Write | ae_resolve::Role::Borrow) && occurrence.target.is_none() {
+                        if matches!(occurrence.role, ae_hir::resolver::Role::Write | ae_hir::resolver::Role::Borrow) && occurrence.target.is_none() {
                             failures.push(format!("{label}: write or borrow of '{}' resolves to nothing", occurrence.name));
                         }
                     }

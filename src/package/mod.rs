@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod audit;
+pub(crate) use audit::audit_graph;
 mod graph;
 mod http;
 mod lock;

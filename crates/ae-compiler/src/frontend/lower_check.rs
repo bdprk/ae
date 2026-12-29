@@ -57,14 +57,15 @@ impl<'a> Parser<'a> {
 
     pub(super) fn checked_scalar(&self, range: Option<&std::ops::Range<usize>>) -> Option<ae_ty::Scalar> {
         match self.resolved_expressions().scalar_expression_types.get(range?)? {
-            ae_resolve::resolve::ExpressionType::Checked(scalar) => Some(*scalar),
+            ae_hir::resolver::resolve::ExpressionType::Checked(scalar) => Some(*scalar),
             _ => None,
         }
     }
 
     pub(super) fn check_compound_assignment(&self, target: Type, operator: &Kind) -> Result<(), ae_span::Diagnostic> {
         if (target == Type::String && *operator == Kind::Plus)
-            || ae_ty::scalar_compound_assignment(target.scalar(), operator)
+            || ae_hir::body::lower_operator(operator)
+                .is_ok_and(|op| ae_ty::scalar_compound_assignment(target.scalar(), &op))
         {
             return Ok(());
         }

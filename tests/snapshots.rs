@@ -10,6 +10,8 @@
 //! are never blessed: write a nonzero `.exit` explicitly for a failing case.
 //! Output is compared after CRLF -> LF normalisation. Diagnostic paths within
 //! the absolute test directory are replaced by `$DIR` for portability.
+mod support;
+
 use std::{env, fs, path::{Path, PathBuf}, process::Command};
 
 fn bless() -> bool { env::var_os("AE_BLESS").is_some_and(|v| v == "1") }
@@ -101,7 +103,7 @@ fn run_snapshots() {
         let mut outputs = Vec::new();
         let mut valid_statuses = true;
         for release in [false, true] {
-            let mut cmd = Command::new(env!("CARGO_BIN_EXE_ae"));
+            let mut cmd = support::fixture_command(env!("CARGO_BIN_EXE_ae"));
             cmd.arg("run").arg(&case);
             if release { cmd.arg("--release"); }
             let out = cmd.output().unwrap();

@@ -4,5 +4,6 @@ version = "0.1.1"
 edition = "2024"
 
 [dependencies]
-ae-resolve = { path = "../ae-resolve" }
+ae-span = { path = "../ae-span" }
+ae-ty = { path = "../ae-ty" }
 ae-syntax = { path = "../ae-syntax" }

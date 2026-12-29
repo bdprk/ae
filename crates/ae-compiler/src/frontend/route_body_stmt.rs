@@ -129,7 +129,7 @@ pub(super) fn iterator_constructor(expression: &ae_syntax::expression::Expressio
     }
 }
 
-pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement, resolved: &ResolvedExpressions, supports_call: &impl Fn(&str, usize) -> bool, supports_field: &impl Fn(&ae_syntax::expression::Expression, ae_resolve::Role) -> bool) -> bool {
+pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement, resolved: &ResolvedExpressions, supports_call: &impl Fn(&str, usize) -> bool, supports_field: &impl Fn(&ae_syntax::expression::Expression, ae_hir::resolver::Role) -> bool) -> bool {
     use ae_syntax::statement::{ElseBranch, StatementKind};
     match &statement.kind {
         StatementKind::Binding { name_range, initializer, .. } => {
@@ -349,7 +349,7 @@ pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement,
                     if (*operator == Kind::Equal || compound_assignment_operator(operator).is_some())
                         && field_chain_root(target).is_some() =>
                 {
-                    supports_field(target, ae_resolve::Role::Write)
+                    supports_field(target, ae_hir::resolver::Role::Write)
                         && (scalar_body_expression(value, resolved, supports_call, supports_field)
                             // An owned aggregate moves into the field
                             // (`r.value = replacement`), like a struct literal
@@ -373,7 +373,7 @@ pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement,
             matches!(&value.kind, ae_syntax::expression::ExpressionKind::Closure { .. })
                 || scalar_body_expression(value, resolved, supports_call, supports_field)
                 || resolved.enum_constructors.contains(&value.range.start)
-                || receiver_value(value).is_some_and(|atom| supports_field(atom, ae_resolve::Role::Read))
+                || receiver_value(value).is_some_and(|atom| supports_field(atom, ae_hir::resolver::Role::Read))
                 // `return binding;` moves an owned struct out of the body;
                 // the lowering marks the slot moved, so the drops pass trims
                 // its Frees instead of releasing a value the caller owns.
@@ -470,7 +470,7 @@ pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement,
                     scalar_body_statement(statement, resolved, supports_call, supports_field)
                 }))
         }
-        StatementKind::Unsafe(body) => body.iter().all(|statement| scalar_body_statement(statement, resolved, supports_call, supports_field)),
+        StatementKind::Unsafe(body) | StatementKind::Defer(body) => body.iter().all(|statement| scalar_body_statement(statement, resolved, supports_call, supports_field)),
         StatementKind::Break | StatementKind::Continue => true,
         StatementKind::Expr { .. } => exit_status_operand(statement)
             .is_some_and(|status| scalar_body_expression(status, resolved, supports_call, supports_field))

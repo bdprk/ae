@@ -1,0 +1,328 @@
+use super::{Checker, Expr, IntTy, Span, T, ThirExpr, ThirStmt, TyId, V};
+use crate::thir::ThirExprKind as K;
+
+impl Checker<'_> {
+    pub(super) fn runtime_call(
+        &mut self,
+        name: &'static str,
+        args: Vec<ThirExpr>,
+        result: TyId,
+        span: &Span,
+    ) -> K {
+        let sig = self
+            .ctx
+            .intern_sig(args.iter().map(|v| v.ty).collect(), result);
+        let id = ae_ty::DefId::runtime(name);
+        self.runtime_calls
+            .entry(id)
+            .or_insert_with(|| name.to_owned());
+        let callee = Box::new(ThirExpr {
+            ty: self.ctx.intern(T::FnPtr(sig)),
+            span: span.clone(),
+            kind: K::Global(id),
+        });
+        K::Call { callee, args }
+    }
+
+    // The receiver is checked once, before arguments. Backends see an
+    // ordinary direct call and apply their existing move and drop rules.
+    fn method_call(
+        &mut self,
+        target: TyId,
+        name: &str,
+        receiver: Option<ThirExpr>,
+        values: &[Expr],
+        span: &std::ops::Range<usize>,
+    ) -> Result<(TyId, K), String> {
+        let inherent = match self.ctx.kind(target) {
+            T::Adt(owner, list) => self
+                .instances
+                .methods
+                .get(&owner)
+                .and_then(|methods| methods.get(name))
+                .map(|&m| (m, list)),
+            _ => None,
+        };
+        // A constraint identifies the intended trait even if the concrete
+        // type also implements another trait with the same method name.
+        let (def, ty) = if receiver.is_some()
+            && let Some((function, types)) = &self.dispatch
+            && let Some(def) = self.instances.traits.bound_method(*function, types, name)?
+        {
+            (def, self.instances.globals[&def])
+        } else if let Some((method, list)) = inherent {
+            let takes_self = method.params.first().is_some_and(|p| p.0 == "self");
+            if takes_self != receiver.is_some() {
+                return Err(format!("wrong receiver for {name}"));
+            }
+            if method.type_params.is_empty() {
+                (method.def, self.instances.globals[&method.def])
+            } else {
+                let types = self.ctx.list(list).to_vec();
+                self.instances.specialize(&mut self.ctx, method, types)?
+            }
+        } else if receiver.is_some()
+            && let Some(def) = self.instances.traits.concrete(self.module, target, name)?
+        {
+            (def, self.instances.globals[&def])
+        } else {
+            return Err(format!("unknown method {name}"));
+        };
+        let T::FnPtr(sig) = self.ctx.kind(ty) else {
+            return Err("expected method signature".into());
+        };
+        let sig = self.ctx.sig(sig).clone();
+        let params = self.ctx.list(sig.params).to_vec();
+        if params.len() != values.len() + usize::from(receiver.is_some()) {
+            return Err(format!("wrong argument count for {name}"));
+        }
+        let callee = Box::new(ThirExpr {
+            ty,
+            kind: K::Global(def),
+            span: self.span(span)?,
+        });
+        let mut args = Vec::with_capacity(params.len());
+        if let Some(value) = receiver {
+            args.push(self.receiver(value, params[0])?);
+        }
+        for (expr, &ty) in values.iter().zip(&params[args.len()..]) {
+            args.push(self.expr_with_expected(expr, Some(ty))?);
+        }
+        Ok((sig.ret, K::Call { callee, args }))
+    }
+
+    pub(super) fn call(
+        &mut self,
+        f: &Expr,
+        values: &[Expr],
+        expected: Option<TyId>,
+        span: &Span,
+    ) -> Result<(TyId, K), String> {
+        match &f.kind {
+            V::Field(base, name) => {
+                let receiver = self.expr(base)?;
+                let target = match self.ctx.kind(receiver.ty) {
+                    T::Ref(_, inner) => inner,
+                    _ => receiver.ty,
+                };
+                return self.method_call(target, name, Some(receiver), values, &f.span);
+            }
+            V::Qualified(ty, name) => {
+                if let Some(value) = self.variant(ty, name, Some(values), expected)? {
+                    return Ok(value);
+                }
+                let target = self.resolve_ty(ty)?;
+                return self.method_call(target, name, None, values, &f.span);
+            }
+            _ => {}
+        }
+        if let V::Name(name) = &f.kind
+            && matches!(name.as_str(), "parse_int" | "parse_f64")
+            && !self.locals.contains_key(name)
+            && !self.module.visible.contains_key(name)
+        {
+            let [input] = values else {
+                return Err(format!("{name} expects one argument"));
+            };
+            let value = self.expr(input)?;
+            if !self.string_like(value.ty) {
+                return Err(format!("{name} expects a string or string view"));
+            }
+            let arg = self.as_string_view(value);
+            let (func, ty) = if name == "parse_int" {
+                let int = self.ctx.intern(T::Int(IntTy::I64));
+                (
+                    "parse_int",
+                    self.instances.records.builtin_result(&mut self.ctx, int)?,
+                )
+            } else {
+                ("parse_f64", self.ctx.intern(T::Float(ae_ty::FloatTy::F64)))
+            };
+            return Ok((ty, self.runtime_call(func, vec![arg], ty, span)));
+        }
+        if let V::Name(name) = &f.kind
+            && name == "to_string"
+            && !self.locals.contains_key(name)
+            && !self.module.visible.contains_key(name)
+        {
+            let [arg] = values else {
+                return Err("to_string expects one argument".into());
+            };
+            let value = self.expr(arg)?;
+            if self.string_like(value.ty) {
+                let view = self.as_string_view(value);
+                let ty = self.ctx.intern(T::Str);
+                let empty = ThirExpr {
+                    ty,
+                    span: span.clone(),
+                    kind: K::LiteralStr(String::new()),
+                };
+                return Ok((
+                    ty,
+                    self.runtime_call("str_concat", vec![view, empty], ty, span),
+                ));
+            }
+            let intrinsic = match self.ctx.kind(value.ty) {
+                T::Int(_) | T::Bool | T::Char => "to_string",
+                T::Float(_) => "float_to_string",
+                _ => return Err("to_string expects a scalar".into()),
+            };
+            let ty = self.ctx.intern(T::Str);
+            return Ok((ty, self.runtime_call(intrinsic, vec![value], ty, span)));
+        }
+        if let V::Name(name) = &f.kind
+            && name == "slice_view"
+            && !self.locals.contains_key(name)
+            && !self.module.visible.contains_key(name)
+        {
+            let [base, start, end] = values else {
+                return Err("slice_view expects three arguments".into());
+            };
+            let string = self.ctx.intern(T::Str);
+            let index = self.ctx.intern(T::Int(IntTy::I64));
+            let base = self.expr_with_expected(base, Some(string))?;
+            if !matches!(base.kind, K::Local(_))
+                && !matches!(&base.kind, K::Field { base, .. } if matches!(base.kind, K::Local(_)))
+            {
+                return Err(
+                    "slice_view requires a string variable or a direct field of a struct variable"
+                        .into(),
+                );
+            }
+            let start = self.expr_with_expected(start, Some(index))?;
+            let end = self.expr_with_expected(end, Some(index))?;
+            let ty = self.ctx.mk_ref(ae_ty::TyMut::Not, string);
+            return Ok((
+                ty,
+                self.runtime_call("slice_view", vec![base, start, end], ty, span),
+            ));
+        }
+        if let V::Name(name) = &f.kind
+            && name == "len"
+            && !self.locals.contains_key(name)
+            && !self.module.visible.contains_key(name)
+        {
+            let [array] = values else {
+                return Err("len expects one argument".into());
+            };
+            let array = self.expr(array)?;
+            if self.string_like(array.ty) {
+                let ty = self.ctx.intern(T::Int(IntTy::I64));
+                return Ok((
+                    ty,
+                    K::Unary {
+                        op: crate::thir::ThirUnaryOp::Len,
+                        operand: Box::new(array),
+                    },
+                ));
+            }
+            let T::Array(_, length) = self.ctx.kind(array.ty) else {
+                return Err("len expects a fixed array, string or string view".into());
+            };
+            let ty = self.ctx.intern(T::Int(IntTy::I64));
+            // The size is static, but the operand may contain calls.
+            let result = ThirExpr {
+                ty,
+                span: span.clone(),
+                kind: K::LiteralInt(length as i128),
+            };
+            return Ok((
+                ty,
+                K::Block {
+                    stmts: vec![ThirStmt::Expr(array)],
+                    tail: Some(Box::new(result)),
+                },
+            ));
+        }
+
+        let (callee, args) = if let V::Name(name) = &f.kind
+            && !self.locals.contains_key(name)
+            && let Some(template) = self.instances.template(self.module, name)
+        {
+            if template.params.len() != values.len() {
+                return Err(format!("wrong argument count for {name}"));
+            }
+            let mut inferred = std::collections::HashMap::new();
+            if let Some(result) = expected {
+                self.instances.records.collect_types(
+                    &self.ctx,
+                    template.def,
+                    &template.result,
+                    result,
+                    &template.type_params,
+                    &mut inferred,
+                )?;
+            }
+            let args = template
+                .params
+                .iter()
+                .zip(values)
+                .map(|(p, v)| {
+                    self.check_argument(v, template.def, &p.1, &template.type_params, &mut inferred)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let types = template
+                .type_params
+                .iter()
+                .map(|p| {
+                    inferred
+                        .get(p)
+                        .copied()
+                        .ok_or_else(|| format!("cannot infer {p} for {name}"))
+                })
+                .collect::<Result<_, _>>()?;
+            let (def, ty) = self
+                .instances
+                .explicit(&mut self.ctx, self.module, name, types)?;
+            let callee = ThirExpr {
+                ty,
+                kind: K::Global(def),
+                span: self.span(&f.span)?,
+            };
+            (callee, Some(args))
+        } else if let V::Name(name) = &f.kind
+            && !self.locals.contains_key(name)
+            && !self.module.visible.contains_key(name)
+            && let Some((function, types)) = &self.dispatch
+            && let Some(def) = self.instances.traits.bound_method(*function, types, name)?
+        {
+            (
+                ThirExpr {
+                    ty: self.instances.globals[&def],
+                    kind: K::Global(def),
+                    span: self.span(&f.span)?,
+                },
+                None,
+            )
+        } else {
+            (self.expr(f)?, None)
+        };
+        let T::FnPtr(id) = self.ctx.kind(callee.ty) else {
+            return Err("expected callable".into());
+        };
+        let sig = self.ctx.sig(id).clone();
+        let params = self.ctx.list(sig.params).to_vec();
+        if params.len() != values.len() {
+            return Err("wrong argument count".into());
+        }
+        let args = if let Some(args) = args {
+            for (&t, v) in params.iter().zip(&args) {
+                self.expect(t, v)?;
+            }
+            args
+        } else {
+            values
+                .iter()
+                .zip(params)
+                .map(|(v, t)| self.expr_with_expected(v, Some(t)))
+                .collect::<Result<_, _>>()?
+        };
+        Ok((
+            sig.ret,
+            K::Call {
+                callee: Box::new(callee),
+                args,
+            },
+        ))
+    }
+}

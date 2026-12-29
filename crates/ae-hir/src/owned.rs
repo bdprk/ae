@@ -7,6 +7,7 @@ use std::ops::Range;
 
 use ae_syntax::declaration::{Declaration, DeclarationKind};
 
+use crate::body::OwnedFunction;
 use crate::{DefId, Edition, HirId};
 
 /// Self-contained HIR module owning all normalized item metadata.
@@ -16,6 +17,60 @@ pub struct OwnedHirModule {
     pub edition: Edition,
     pub imports: Vec<OwnedHirImport>,
     pub items: Vec<OwnedHirItem>,
+    /// Local declarations and public names from this module's import closure.
+    pub visible: std::collections::BTreeMap<String, DefId>,
+    /// Names contributed by the prelude, shadowed by declarations and imports.
+    pub(crate) result_aliases: &'static [(&'static str, &'static str)],
+    pub source: String,
+    pub functions: Vec<OwnedFunction>,
+    pub traits: Vec<OwnedTrait>,
+    pub implementations: Vec<TraitImpl>,
+    pub enums: Vec<crate::body::OwnedEnum>,
+    pub structs: Vec<crate::body::OwnedStruct>,
+    /// First available id after all items and locals assigned by the resolver.
+    pub definition_count: u32,
+}
+
+pub(crate) const RESULT_ALIASES: &[(&str, &str)] = &[
+    ("IntResult", "i64"),
+    ("WriteResult", "i64"),
+    ("ReadResult", "string"),
+    ("FloatResult", "f64"),
+    ("BoolResult", "bool"),
+    ("StatusResult", "()"),
+];
+
+impl OwnedHirModule {
+    /// A preset names Result[success, string], never a new nominal type.
+    pub fn result_alias(&self, name: &str) -> Option<&'static str> {
+        if self.visible.contains_key(name) {
+            return None;
+        }
+        self.result_aliases
+            .iter()
+            .find_map(|&(alias, ok)| (alias == name).then_some(ok))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnedTrait {
+    pub def: DefId,
+    pub name: String,
+    pub methods: Vec<TraitSignature>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TraitSignature {
+    pub name: String,
+    pub params: Vec<String>,
+    pub result: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TraitImpl {
+    pub name: String,
+    pub target: String,
+    pub methods: Vec<DefId>,
 }
 
 /// Normalized import path (Edition 2026 string paths are rewritten to structured form).
@@ -31,6 +86,7 @@ pub struct OwnedHirImport {
 pub struct OwnedHirItem {
     pub id: HirId,
     pub def: Option<DefId>,
+    pub public: bool,
     pub kind: OwnedHirItemKind,
     pub name: String,
     pub span: Range<usize>,
@@ -80,6 +136,7 @@ pub fn lower_owned_module(
         items.push(OwnedHirItem {
             id: alloc_id(),
             def: None,
+            public: decl.public,
             kind,
             name: decl.name.clone(),
             span: decl.range.clone(),
@@ -90,7 +147,20 @@ pub fn lower_owned_module(
         file: file.into(),
         edition,
         imports: normalized_imports,
+        visible: Default::default(),
+        result_aliases: if edition == Edition::E2027 {
+            &[]
+        } else {
+            RESULT_ALIASES
+        },
         items,
+        source: String::new(),
+        functions: Vec::new(),
+        traits: Vec::new(),
+        implementations: Vec::new(),
+        enums: vec![],
+        structs: vec![],
+        definition_count: 0,
     }
 }
 

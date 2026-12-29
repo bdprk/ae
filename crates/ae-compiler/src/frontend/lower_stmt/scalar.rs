@@ -4,7 +4,42 @@ impl<'a> Parser<'a> {
     pub(in crate::frontend) fn lower_scalar_statement(
         &mut self,
         statement: &ae_syntax::statement::Statement,
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
+    ) -> Result<Statement, ae_span::Diagnostic> {
+        use ae_syntax::statement::StatementKind;
+        let lowered = match &statement.kind {
+            StatementKind::If {
+                condition,
+                then_body,
+                else_body,
+            } => self.lower_if_statement(condition, then_body, else_body, slots)?,
+            StatementKind::While { condition, body } => {
+                self.lower_while_statement(statement, condition, body, slots)?
+            }
+            StatementKind::Defer(body) => {
+                self.seek_scalar_offset(statement.range.start);
+                self.cursor.pos += 1;
+                let moved = self.legacy_borrow.moved.clone();
+                let partial = self.legacy_borrow.partial_moves.clone();
+                let inner = self.lower_scalar_statements(body, slots)?;
+                self.legacy_borrow.moved = moved;
+                self.legacy_borrow.partial_moves = partial;
+                if escapes_cleanup(&inner, false) {
+                    return Err(self.error_at(statement.range.start, "control flow cannot leave a defer block"));
+                }
+                Statement::Defer(inner)
+            }
+            StatementKind::Unsafe(body) => self.lower_unsafe_statement(statement, body, slots)?,
+            _ => return self.lower_leaf_statement(statement, slots),
+        };
+        self.seek_scalar_offset(statement.range.end);
+        Ok(lowered)
+    }
+
+    fn lower_leaf_statement(
+        &mut self,
+        statement: &ae_syntax::statement::Statement,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         use ae_syntax::statement::StatementKind;
         let lowered = match &statement.kind {
@@ -91,15 +126,6 @@ impl<'a> Parser<'a> {
                 }
                 return result;
             }
-            StatementKind::If {
-                condition,
-                then_body,
-                else_body,
-            } => self.lower_if_statement(condition, then_body, else_body, slots)?,
-            StatementKind::While { condition, body } => {
-                self.lower_while_statement(statement, condition, body, slots)?
-            }
-            StatementKind::Unsafe(body) => self.lower_unsafe_statement(statement, body, slots)?,
             StatementKind::Expr { .. } if is_task_yield(statement) => {
                 let StatementKind::Expr { value, .. } = &statement.kind else {
                     unreachable!("task_yield statement")
@@ -198,4 +224,18 @@ impl<'a> Parser<'a> {
         self.seek_scalar_offset(statement.range.end);
         Ok(lowered)
     }
+}
+
+fn escapes_cleanup(body: &[Statement], in_loop: bool) -> bool {
+    body.iter().any(|stmt| match stmt {
+        Statement::Return(..) | Statement::ReturnField { .. } | Statement::Propagate(..)
+        | Statement::Exit(..) => true,
+        Statement::Break | Statement::Continue(_) => !in_loop,
+        Statement::If(_, yes, no) => escapes_cleanup(yes, in_loop) || escapes_cleanup(no, in_loop),
+        Statement::Match(_, _, arms) => arms.iter().any(|arm| escapes_cleanup(&arm.body, in_loop)),
+        Statement::Unsafe(inner) => escapes_cleanup(inner, in_loop),
+        Statement::While(_, body) | Statement::For(_, _, body, ..)
+        | Statement::ForTokens(_, _, body, ..) => escapes_cleanup(body, true),
+        _ => false,
+    })
 }

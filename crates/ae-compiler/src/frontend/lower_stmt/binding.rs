@@ -16,7 +16,7 @@ impl<'a> Parser<'a> {
         mutable: bool,
         annotation_range: &Option<Range<usize>>,
         initializer: &ae_syntax::expression::Expression,
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         self.seek_scalar_offset(name_range.end);
         if RESERVED.contains(&name.as_str()) {
@@ -395,7 +395,7 @@ impl<'a> Parser<'a> {
         &mut self,
         initializer: &ae_syntax::expression::Expression,
         annotation: Type,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         let Type::Enum(_, eid) = annotation else { return Ok(None); };

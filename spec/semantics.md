@@ -55,6 +55,21 @@
 - `break`/`continue`/early `return` release the locals that go out of scope on
   that path exactly once; the guard types (`Drop` impls) run at scope exit. [R:semantics.drop]
 
+### Deferred actions
+
+Each execution of `defer { ... }` registers an action in the current block.
+When control leaves a block, its actions run in reverse registration order.
+A loop iteration has its own block. A `continue` or `break` runs the actions
+of the blocks it exits and leaves enclosing registrations intact. A `return`
+evaluates its result first. Error propagation with `?` runs only the actions
+already registered on the failing path.
+
+The action observes bindings at exit. A read of a value that has since moved
+is a compile-time error. Actions may register their own nested actions.
+A deferred block cannot return from its enclosing function, propagate an
+error out of the block, or jump to an outer loop. A loop inside the action
+may use its own `break` and `continue`. See [regression cases](../tests/defer.rs).
+
 ## 5. Panic policy
 
 - `panic`/trap aborts the process with `ae:<line>:<col>: <message>` and exit 1.

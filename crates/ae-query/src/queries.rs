@@ -10,8 +10,13 @@ use crate::interface::{
 };
 use crate::types::{
     CheckSummary, FileId, FunctionDependencySummary, ParseSummary, QueryError, QueryKey,
-    QueryKind, Revision,
+    QueryKind,
 };
+
+struct ModuleInputs {
+    parsed: ParseSummary,
+    dependencies: Vec<(QueryKey, Fingerprint)>,
+}
 
 impl QueryDb {
     pub(crate) fn ensure_parse_file(
@@ -144,12 +149,57 @@ impl QueryDb {
         Ok(iface_fp)
     }
 
+    /// Match relative file URI imports against in-memory sources only.
+    /// Keep the authority and drive prefix when walking parent directories.
+    fn imported_file(&self, owner: &str, import: &str) -> Option<FileId> {
+        if let Some(id) = self.path_to_file.get(import) {
+            return Some(*id);
+        }
+        let (authority, path) = owner.strip_prefix("file://")?.split_once('/')?;
+        if import.starts_with(['/', '@']) || import.contains("://") {
+            return None;
+        }
+        let mut parts: Vec<_> = path.split('/').collect();
+        parts.pop();
+        let floor = usize::from(parts.first().is_some_and(|p| p.ends_with(':') || p.ends_with("%3A") || p.ends_with("%3a")));
+        for part in import.split('/') {
+            match part {
+                "" | "." => {}
+                ".." if parts.len() > floor => { parts.pop(); }
+                ".." => return None,
+                _ => parts.push(part),
+            }
+        }
+        let uri = format!("file://{authority}/{}", parts.join("/"));
+        self.path_to_file.get(&uri).copied()
+    }
+
+    /// Re-resolve the import set on revision changes. A previously missing
+    /// path can become available without changing any recorded fingerprint.
+    fn module_inputs(&mut self, file: FileId) -> Result<ModuleInputs, QueryError> {
+        let (parsed, parse_fp) = self.ensure_parse_file(file)?;
+        let mut ids = self.explicit_imports.get(&file).cloned().unwrap_or_default();
+        ids.extend(parsed.imports.iter()
+            .filter_map(|path| self.imported_file(&parsed.path, path))
+            .filter(|&id| id != file));
+        ids.sort_unstable();
+        ids.dedup();
+
+        let mut dependencies = vec![(QueryKey { kind: QueryKind::ParseFile, file }, parse_fp)];
+        for id in ids {
+            if !self.sources.contains_key(&id) {
+                return Err(QueryError::UnknownFile(id));
+            }
+            let fp = self.ensure_public_interface(id)?;
+            dependencies.push((QueryKey { kind: QueryKind::PublicInterfaceFingerprint, file: id }, fp));
+        }
+        Ok(ModuleInputs { parsed, dependencies })
+    }
+
     pub(crate) fn ensure_check_file(
         &mut self,
         file: FileId,
     ) -> Result<(CheckSummary, Fingerprint), QueryError> {
-        let imports_changed_at = self.imports_changed_at.get(&file).copied().unwrap_or(Revision(0));
-
         if let Some(entry) = self.check_cache.get(&file)
             && entry.verified_at == self.revision
         {
@@ -158,52 +208,22 @@ impl QueryDb {
             return Ok(res);
         }
 
-        if let Some(existing) = self.check_cache.get(&file)
-            && existing.verified_at >= imports_changed_at
+        let ModuleInputs { parsed, dependencies: deps } = self.module_inputs(file)?;
+        if let Some(entry) = self.check_cache.get_mut(&file)
+            && entry.dependencies == deps
         {
-            let deps = existing.dependencies.clone();
-            if self.dependencies_unchanged(&deps)?
-                && let Some(entry) = self.check_cache.get_mut(&file)
-            {
-                entry.verified_at = self.revision;
-                let res = (entry.value.clone(), entry.value_fingerprint);
-                self.record_cache_hit();
-                return Ok(res);
-            }
+            entry.verified_at = self.revision;
+            let res = (entry.value.clone(), entry.value_fingerprint);
+            self.record_cache_hit();
+            return Ok(res);
         }
 
-        if !self.sources.contains_key(&file) {
-            return Err(QueryError::UnknownFile(file));
-        }
-
-        self.active_deps.push(Vec::new());
-        let (parsed, parse_fp) = self.ensure_parse_file(file)?;
-        self.record_dep(QueryKey { kind: QueryKind::ParseFile, file }, parse_fp);
-
-        let mut imported_ids = self.explicit_imports.get(&file).cloned().unwrap_or_default();
-        for import_path in &parsed.imports {
-            if let Some(&dep_id) = self.path_to_file.get(import_path)
-                && dep_id != file
-                && !imported_ids.contains(&dep_id)
-            {
-                imported_ids.push(dep_id);
-            }
-        }
-        imported_ids.sort_unstable();
-
-        let mut imported_interfaces = Vec::with_capacity(imported_ids.len());
-        for dep_id in imported_ids {
-            let dep_fp = self.ensure_public_interface(dep_id)?;
-            self.record_dep(
-                QueryKey { kind: QueryKind::PublicInterfaceFingerprint, file: dep_id },
-                dep_fp,
-            );
-            imported_interfaces.push((dep_id, dep_fp));
-        }
+        let imported_interfaces: Vec<_> = deps.iter().filter(|(key, _)| key.kind == QueryKind::PublicInterfaceFingerprint)
+            .map(|(key, fp)| (key.file, *fp)).collect();
 
         self.bump_recompute(QueryKey { kind: QueryKind::CheckFile, file });
         let value_fingerprint = fingerprint_check_summary(
-            parse_fp,
+            parsed.fingerprint,
             parsed.declarations.len(),
             parsed.diagnostics.len(),
             &imported_interfaces,
@@ -215,7 +235,6 @@ impl QueryDb {
             imported_interfaces,
             fingerprint: value_fingerprint,
         };
-        let deps = self.active_deps.pop().unwrap_or_default();
 
         let prev_fp = self.check_cache.get(&file).map(|e| e.value_fingerprint);
         let prev_changed = self.check_cache.get(&file).map(|e| e.changed_at);
@@ -247,48 +266,19 @@ impl QueryDb {
             return Ok(res);
         }
 
-        if let Some(existing) = self.function_cache.get(&file) {
-            let deps = existing.dependencies.clone();
-            if self.dependencies_unchanged(&deps)?
-                && let Some(entry) = self.function_cache.get_mut(&file)
-            {
-                entry.verified_at = self.revision;
-                let res = (entry.value.clone(), entry.value_fingerprint);
-                self.record_cache_hit();
-                return Ok(res);
-            }
+        let ModuleInputs { parsed, dependencies: deps } = self.module_inputs(file)?;
+        if let Some(entry) = self.function_cache.get_mut(&file)
+            && entry.dependencies == deps
+        {
+            entry.verified_at = self.revision;
+            let res = (entry.value.clone(), entry.value_fingerprint);
+            self.record_cache_hit();
+            return Ok(res);
         }
 
-        if !self.sources.contains_key(&file) {
-            return Err(QueryError::UnknownFile(file));
-        }
-
-        self.active_deps.push(Vec::new());
-        let (parsed, parse_fp) = self.ensure_parse_file(file)?;
-        self.record_dep(QueryKey { kind: QueryKind::ParseFile, file }, parse_fp);
-
-        // The imported files whose public names the signatures may name.
-        let mut imported_ids = self.explicit_imports.get(&file).cloned().unwrap_or_default();
-        for import_path in &parsed.imports {
-            if let Some(&dep_id) = self.path_to_file.get(import_path)
-                && dep_id != file
-                && !imported_ids.contains(&dep_id)
-            {
-                imported_ids.push(dep_id);
-            }
-        }
-        imported_ids.sort_unstable();
-
-        // Public declaration names per imported file. The interface
-        // fingerprint is the recorded dependency: a private body edit does
-        // not change it (early cutoff), a public rename/add does.
         let mut public_names: Vec<(FileId, Vec<String>)> = Vec::new();
-        for dep_id in imported_ids {
-            let dep_fp = self.ensure_public_interface(dep_id)?;
-            self.record_dep(
-                QueryKey { kind: QueryKind::PublicInterfaceFingerprint, file: dep_id },
-                dep_fp,
-            );
+        for (key, _) in deps.iter().filter(|(key, _)| key.kind == QueryKind::PublicInterfaceFingerprint) {
+            let dep_id = key.file;
             let (dep_parsed, _) = self.ensure_parse_file(dep_id)?;
             let names: Vec<String> = dep_parsed
                 .declarations
@@ -368,7 +358,6 @@ impl QueryDb {
         }
         let value_fingerprint = hasher.finish();
         let summary = FunctionDependencySummary { file, edges, fingerprint: value_fingerprint };
-        let deps = self.active_deps.pop().unwrap_or_default();
 
         let prev_fp = self.function_cache.get(&file).map(|e| e.value_fingerprint);
         let prev_changed = self.function_cache.get(&file).map(|e| e.changed_at);

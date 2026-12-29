@@ -117,11 +117,18 @@ fn body_signature(body: &Body) -> Result<FuncType, WasmEmitError> {
     let mut params = Vec::new();
     for arg_idx in 1..=body.arg_count {
         let ty = body.locals[arg_idx].ty;
-        if let Some(val_ty) = ty_to_valtype(&body.name, ty)? {
+        if is_aggregate_ty(ty) {
+            params.push(ValType::I32);
+        } else if let Some(val_ty) = ty_to_valtype(&body.name, ty)? {
             params.push(val_ty);
         }
     }
     let ret_ty = body.locals[LocalId::RETURN_PLACE.index()].ty;
+    // Aggregate return storage belongs to the caller, passed last.
+    if is_aggregate_ty(ret_ty) {
+        params.push(ValType::I32);
+        return Ok(FuncType { params, results: Vec::new() });
+    }
     let results = match ty_to_valtype(&body.name, ret_ty)? {
         Some(val_ty) => vec![val_ty],
         None => Vec::new(),
@@ -132,7 +139,7 @@ fn body_signature(body: &Body) -> Result<FuncType, WasmEmitError> {
 fn ty_to_valtype(body_name: &str, ty: TyKind) -> Result<Option<ValType>, WasmEmitError> {
     match ty {
         TyKind::Unit => Ok(None),
-        TyKind::Bool | TyKind::Char => Ok(Some(ValType::I32)),
+        TyKind::Bool | TyKind::Char | TyKind::StructRef(_) | TyKind::StructMut(_) => Ok(Some(ValType::I32)),
         TyKind::Int(int_ty) => Ok(Some(int_to_valtype(int_ty))),
         TyKind::Float(FloatTy::F32) => Ok(Some(ValType::F32)),
         TyKind::Float(FloatTy::F64) => Ok(Some(ValType::F64)),
@@ -266,6 +273,13 @@ impl<'a> LowerCtx<'a> {
     fn lower_rvalue(&mut self, rvalue: &Rvalue) -> Result<(), WasmEmitError> {
         match rvalue {
             Rvalue::Use(op) => self.lower_operand(op),
+            Rvalue::Ref { place, .. } => {
+                let target = place_ty(self.body, self.layout_info, place)?;
+                if !matches!(target, TyKind::Struct(_)) {
+                    return Err(self.err_feature("expected a struct borrow"));
+                }
+                self.aggregate_address(place, target)
+            }
             Rvalue::BinaryOp(op, lhs, rhs) => self.lower_binop(*op, lhs, rhs),
             Rvalue::UnaryOp(op, operand) => self.lower_unop(*op, operand),
             Rvalue::Cast(kind, operand, target_ty) => self.lower_cast(*kind, operand, *target_ty),
@@ -405,15 +419,30 @@ impl<'a> LowerCtx<'a> {
         Ok(())
     }
 
+    fn aggregate_address(&mut self, place: &Place, expected: TyKind) -> Result<(), WasmEmitError> {
+        let (offset, actual) = self.emit_place_addr(place)?;
+        if actual != expected {
+            return Err(self.err_feature("aggregate call type mismatch"));
+        }
+        if offset != 0 {
+            self.emit(WasmInstr::I32Const(offset as i32));
+            self.emit(WasmInstr::I32Add);
+        }
+        Ok(())
+    }
+
     fn lower_terminator(&mut self, term: &TerminatorKind, dispatch_depth: Option<u32>) -> Result<(), WasmEmitError> {
         match term {
             TerminatorKind::Return => {
+                if is_aggregate_ty(self.body.locals[0].ty) {
+                    self.copy_parameter(0)?;
+                }
                 if self.frame_size > 0
                     && let Some(fp) = self.fp_local
                 {
                     emit_stack_epilogue(fp, self.frame_size, &mut self.instrs);
                 }
-                if let Some(ret_idx) = self.local_map[LocalId::RETURN_PLACE.index()] {
+                if let Some(ret_idx) = self.local_map[0] && !is_aggregate_ty(self.body.locals[0].ty) {
                     self.emit(WasmInstr::LocalGet(ret_idx));
                 }
                 self.emit(WasmInstr::Return);
@@ -492,15 +521,27 @@ impl<'a> LowerCtx<'a> {
                         def_id: callee_def,
                     }
                 })?;
-                for arg in args {
-                    self.lower_operand(arg)?;
+                let callee = &self.all_bodies[callee_idx as usize];
+                if args.len() != callee.arg_count {
+                    return Err(self.err_feature("call argument count mismatch"));
+                }
+                for (arg, param) in args.iter().zip(&callee.locals[1..]) {
+                    if is_aggregate_ty(param.ty) {
+                        let (Operand::Copy(place) | Operand::Move(place)) = arg else {
+                            return Err(self.err_feature("expected aggregate argument place"));
+                        };
+                        self.aggregate_address(place, param.ty)?;
+                    } else {
+                        self.lower_operand(arg)?;
+                    }
+                }
+                let ret = callee.locals[0].ty;
+                if is_aggregate_ty(ret) {
+                    self.aggregate_address(destination, ret)?;
                 }
                 self.emit(WasmInstr::Call(callee_idx));
-
-                let callee_ret = self.all_bodies[callee_idx as usize].locals[LocalId::RETURN_PLACE.index()].ty;
-                let callee_has_val = ty_to_valtype(&self.body.name, callee_ret)?.is_some();
-                let dest_local = self.check_bare_place(destination)?;
-                if callee_has_val {
+                if !is_aggregate_ty(ret) && ty_to_valtype(&self.body.name, ret)?.is_some() {
+                    let dest_local = self.check_bare_place(destination)?;
                     if let Some(dest_idx) = self.local_map[dest_local.index()] {
                         self.emit(WasmInstr::LocalSet(dest_idx));
                     } else {

@@ -164,7 +164,7 @@ impl Parser<'_> {
         line: usize,
         col: usize,
         callable: Option<&ae_syntax::expression::Expression>,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
         self.take(Kind::LParen)?;
         let (callable, callable_ty) = self.spawn_callable_with(callable, slots)?;
@@ -385,10 +385,10 @@ impl Parser<'_> {
 
     fn operator_type(
         &self,
-        fact: Option<ae_resolve::resolve::ExpressionType>,
+        fact: Option<ae_hir::resolver::resolve::ExpressionType>,
         check: impl FnOnce() -> Result<ae_ty::Scalar, ae_ty::OperatorError>,
     ) -> Result<Type, ae_span::Diagnostic> {
-        use ae_resolve::resolve::ExpressionType;
+        use ae_hir::resolver::resolve::ExpressionType;
         let result = match fact {
             Some(ExpressionType::Checked(scalar)) => Ok(scalar),
             Some(ExpressionType::Rejected(error)) => Err(error),
@@ -402,9 +402,10 @@ impl Parser<'_> {
         operator: Kind,
         (operand, ty): (Expr, Type),
         (line, column): (usize, usize),
-        fact: Option<ae_resolve::resolve::ExpressionType>,
+        fact: Option<ae_hir::resolver::resolve::ExpressionType>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
-        let ty = self.operator_type(fact, || ae_ty::prefix(&operator, ty.scalar()))?;
+        let scalar_op = ae_hir::body::lower_operator(&operator).map_err(|e| self.fail(&e))?;
+        let ty = self.operator_type(fact, || ae_ty::prefix(&scalar_op, ty.scalar()))?;
         let value = if operator == Kind::Minus {
             Expr::Neg(Box::new(operand), line, column)
         } else {
@@ -419,7 +420,7 @@ impl Parser<'_> {
         op: Kind,
         (rhs, rhs_ty): (Expr, Type),
         (line, column): (usize, usize),
-        fact: Option<ae_resolve::resolve::ExpressionType>,
+        fact: Option<ae_hir::resolver::resolve::ExpressionType>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
         let (lhs_expr, lhs_ty) = lhs;
         let stringlike = |ty: Type| matches!(ty, Type::String | Type::StrView);
@@ -436,8 +437,9 @@ impl Parser<'_> {
             }
             Type::String
         } else {
+            let scalar_op = ae_hir::body::lower_operator(&op).map_err(|e| self.fail(&e))?;
             self.operator_type(fact, || {
-                ae_ty::infix(&op, lhs_ty.scalar(), rhs_ty.scalar())
+                ae_ty::infix(&scalar_op, lhs_ty.scalar(), rhs_ty.scalar())
             })?
         };
         Ok((Expr::Binary(Box::new(lhs_expr), op, Box::new(rhs), line, column, ty), ty))

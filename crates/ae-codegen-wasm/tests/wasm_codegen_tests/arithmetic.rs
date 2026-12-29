@@ -205,3 +205,37 @@ fn full_int_width_mapping_and_narrow_casts() {
     assert!(cast_wat.contains("i32.wrap_i64"));
     assert!(cast_wat.contains("i64.extend_i32_s"));
 }
+
+#[test]
+fn signed_i64_guards_combine_comparisons_as_i32() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    for (op, result) in [(BinOp::Mul, 42), (BinOp::Div, 1), (BinOp::Rem, 1)] {
+        let body = binop_body("checked", IntTy::I64, op);
+        let wat = emit_body_wat(&body).unwrap();
+        assert!(wat.contains("i32.and") && !wat.contains("i64.and"), "{wat}");
+        let bytes = emit_body_wasm(&body).unwrap();
+        let mut child = match Command::new("node")
+            .arg("-e")
+            .arg(r#"
+                const bytes = require("fs").readFileSync(0);
+                const mod = new WebAssembly.Module(bytes);
+                const {checked} = new WebAssembly.Instance(mod).exports;
+                if (checked(7n, 6n) !== BigInt(process.argv[1])) throw Error("wrong value");
+                try { checked(-(1n << 63n), -1n); }
+                catch (e) { if (e instanceof WebAssembly.RuntimeError) process.exit(0); throw e; }
+                throw Error("missing overflow trap");
+            "#)
+            .arg(result.to_string())
+            .stdin(Stdio::piped())
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => panic!("{e}"),
+        };
+        child.stdin.take().unwrap().write_all(&bytes).unwrap();
+        assert!(child.wait().unwrap().success(), "{op:?}");
+    }
+}

@@ -92,6 +92,7 @@ struct Lowering<'a> {
     // Loop stacks: break targets the exit; continue targets the block that
     // re-enters the loop's check — the head for `while`/`for .. in tokens`,
     // the step block (hidden increment) for a counted `for` (M2.3).
+    deferred: Vec<(usize, &'a [Statement])>,
     loop_exits: Vec<usize>,
     loop_continues: Vec<usize>,
 }
@@ -103,6 +104,7 @@ impl<'a> Lowering<'a> {
             blocks: Vec::new(),
             next_block: 0,
             next_synthetic: 0,
+            deferred: Vec::new(),
             loop_exits: Vec::new(),
             loop_continues: Vec::new(),
         }
@@ -146,22 +148,51 @@ pub(super) fn build_cfg(function: &Function, ctx: &CompileContext) -> CfgFunctio
 // when true, the block the list nominally continues in is unreachable, and
 // statements after the list (the tree's function-tail releases) are dead.
 // Statements *within* the list after such an end are dropped by the loop.
-fn lower_statements(
-    statements: &[Statement],
+fn lower_statements<'a>(
+    statements: &'a [Statement],
     entry: usize,
-    lowering: &mut Lowering,
+    lowering: &mut Lowering<'a>,
 ) -> (usize, bool) {
+    let mark = lowering.deferred.len();
     let mut current = entry;
     let mut ended = false;
-    for statement in statements {
-        if ended {
-            break;
+    let mut cleaned = false;
+    for (i, statement) in statements.iter().enumerate() {
+        if ended { break; }
+        if let Statement::Defer(body) = statement {
+            lowering.deferred.push((lowering.loop_exits.len(), body));
+            continue;
         }
-        let (next, list_ended) = lower_statement(statement, current, lowering);
-        current = next;
-        ended = list_ended;
+        // Loop-local releases precede the jump in the tree. Run pending
+        // actions first so they can still read the locals being released.
+        let next = statements.get(i + 1);
+        if !cleaned && !lowering.deferred.is_empty() {
+            let jump = if matches!(statement, Statement::Frees(_)) { next } else { Some(statement) };
+            if matches!(jump, Some(Statement::Break | Statement::Continue(_))) {
+                let depth = lowering.loop_exits.len();
+                let first = lowering.deferred.partition_point(|(level, _)| *level < depth);
+                current = run_deferred(first, current, lowering);
+                cleaned = true;
+            } else if next.is_none() && matches!(statement, Statement::Frees(_)) {
+                current = run_deferred(mark, current, lowering);
+                cleaned = true;
+            }
+        }
+        (current, ended) = lower_statement(statement, current, lowering);
     }
+    if !cleaned && !ended {
+        current = run_deferred(mark, current, lowering);
+    }
+    lowering.deferred.truncate(mark);
     (current, ended)
+}
+
+fn run_deferred(start: usize, mut current: usize, lowering: &mut Lowering) -> usize {
+    for i in (start..lowering.deferred.len()).rev() {
+        let (_, body) = lowering.deferred[i];
+        current = lower_statements(body, current, lowering).0;
+    }
+    current
 }
 
 fn lower_condition(condition: &Expr, entry: usize, yes: usize, no: usize, lowering: &mut Lowering) {
@@ -212,8 +243,8 @@ fn lower_exit_operand(expr: &Expr, current: usize, lowering: &mut Lowering) -> (
         | Expr::BoolLit(_)
         | Expr::FloatLit(_)
         | Expr::CharLit(_)
-        | Expr::Unit
-        | Expr::Variable(..) => (current, expr.clone()),
+        | Expr::Unit => (current, expr.clone()),
+        Expr::Variable(..) if lowering.deferred.is_empty() => (current, expr.clone()),
         _ if is_short_circuit(expr) => lower_boolean_value(expr, current, lowering),
         _ => {
             let result = lowering.synthetic_local();

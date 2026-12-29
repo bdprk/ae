@@ -270,6 +270,10 @@ impl Dumper<'_> {
             }
             StatementKind::Break => self.line(depth, &format!("break {span}")),
             StatementKind::Continue => self.line(depth, &format!("continue {span}")),
+            StatementKind::Defer(body) => {
+                self.line(depth, &format!("defer {span}"));
+                self.statements(body, child)?;
+            }
             StatementKind::Unsafe(body) => {
                 self.line(depth, &format!("unsafe {span}"));
                 self.statements(body, child)?;

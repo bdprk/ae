@@ -1,7 +1,7 @@
 //! Expression, operand, and payload-binding lowering for pure MIR.
 
 use ae_mir::{
-    AggregateKind, BinOp, BorrowKind, CastKind, ConstFloat, ConstValue, Constant, LocalId,
+    AggregateKind, BinOp, BorrowKind, classify_cast, ConstFloat, ConstValue, Constant, LocalId,
     LocalKind, Operand, Place, ProjectionElem, Rvalue, StatementKind, SwitchTargets,
     TerminatorKind, UnOp,
 };
@@ -17,39 +17,6 @@ impl PureMirBuilder<'_> {
             self.last_source_pos = Some(pos);
         }
         match expr {
-            Expr::Number(n) => Rvalue::Use(Operand::Constant(Constant::new(
-                TyKind::Int(IntTy::I64),
-                ConstValue::Int(*n as i128),
-            ))),
-            Expr::FloatLit(x) => Rvalue::Use(Operand::Constant(Constant::new(
-                TyKind::Float(FloatTy::F64),
-                ConstValue::Float(ConstFloat::from_f64(*x)),
-            ))),
-            Expr::BoolLit(b) => Rvalue::Use(Operand::Constant(Constant::new(
-                TyKind::Bool,
-                ConstValue::Bool(*b),
-            ))),
-            Expr::CharLit(c) => Rvalue::Use(Operand::Constant(Constant::new(
-                TyKind::Char,
-                ConstValue::Char(*c),
-            ))),
-            Expr::Unit => Rvalue::Use(Operand::Constant(Constant::new(
-                TyKind::Unit,
-                ConstValue::Unit,
-            ))),
-            Expr::StrLit(s, ..) => Rvalue::Use(Operand::Constant(Constant::new(
-                TyKind::String,
-                ConstValue::String(s.clone()),
-            ))),
-            Expr::Variable(id, ty, ..) => {
-                let (local, _) = self.ensure_var(*id, *ty);
-                self.keep_closure_loans_live(local);
-                Rvalue::Use(Operand::Copy(Place::from_local(local)))
-            }
-            Expr::Field(base, fname, _fty) => {
-                let place = self.lower_field_place(base, fname);
-                Rvalue::Use(Operand::Copy(place))
-            }
             Expr::Binary(lhs, op @ (Kind::And | Kind::Or), rhs, ..) => {
                 let result = self.fresh_temp(TyKind::Bool);
                 let lhs_op = self.lower_operand(lhs);
@@ -89,19 +56,6 @@ impl PureMirBuilder<'_> {
                 self.cur_bb = join_bb;
                 Rvalue::Use(Operand::Copy(Place::from_local(result)))
             }
-            Expr::StrEq(a, b, negated) => {
-                // A comparison only reads: a temporary operand (a
-                // concatenation, a call result) is released after the
-                // comparison, and a variable/field stays untouched.
-                let (a_op, a_temp) = self.lower_readonly_operand(a);
-                let (b_op, b_temp) = self.lower_readonly_operand(b);
-                let name = if *negated { "str_ne" } else { "str_eq" };
-                let dest = self.emit_intrinsic_call(name, vec![a_op, b_op], TyKind::Bool);
-                for temp in [a_temp, b_temp].into_iter().flatten() {
-                    self.push_stmt(StatementKind::Drop(Place::from_local(temp)));
-                }
-                Rvalue::Use(Operand::Copy(Place::from_local(dest)))
-            }
             Expr::Binary(lhs, op, rhs, line, column, ty) => {
                 if *ty == TyKind::String && matches!(op, Kind::Plus) {
                     // Concatenation is a moving position for owned operands.
@@ -132,6 +86,61 @@ impl PureMirBuilder<'_> {
             Expr::ScalarCast(inner, from, to, ..) => {
                 let op = self.lower_operand(inner);
                 Rvalue::Cast(classify_cast(*from, *to), op, *to)
+            }
+            _ => self.lower_primary_expr(expr),
+        }
+    }
+
+    // Keep the large aggregate and intrinsic arms out of recursive operator frames.
+    fn lower_primary_expr(&mut self, expr: &Expr) -> Rvalue {
+        match expr {
+            Expr::Binary(..) | Expr::Neg(..) | Expr::Not(..) | Expr::ScalarCast(..) =>
+                unreachable!("operators are lowered by lower_expr"),
+            Expr::Number(n) => Rvalue::Use(Operand::Constant(Constant::new(
+                TyKind::Int(IntTy::I64),
+                ConstValue::Int(*n as i128),
+            ))),
+            Expr::FloatLit(x) => Rvalue::Use(Operand::Constant(Constant::new(
+                TyKind::Float(FloatTy::F64),
+                ConstValue::Float(ConstFloat::from_f64(*x)),
+            ))),
+            Expr::BoolLit(b) => Rvalue::Use(Operand::Constant(Constant::new(
+                TyKind::Bool,
+                ConstValue::Bool(*b),
+            ))),
+            Expr::CharLit(c) => Rvalue::Use(Operand::Constant(Constant::new(
+                TyKind::Char,
+                ConstValue::Char(*c),
+            ))),
+            Expr::Unit => Rvalue::Use(Operand::Constant(Constant::new(
+                TyKind::Unit,
+                ConstValue::Unit,
+            ))),
+            Expr::StrLit(s, ..) => Rvalue::Use(Operand::Constant(Constant::new(
+                TyKind::String,
+                ConstValue::String(s.clone()),
+            ))),
+            Expr::Variable(id, ty, ..) => {
+                let (local, _) = self.ensure_var(*id, *ty);
+                self.keep_closure_loans_live(local);
+                Rvalue::Use(Operand::Copy(Place::from_local(local)))
+            }
+            Expr::Field(base, fname, _fty) => {
+                let place = self.lower_field_place(base, fname);
+                Rvalue::Use(Operand::Copy(place))
+            }
+            Expr::StrEq(a, b, negated) => {
+                // A comparison only reads: a temporary operand (a
+                // concatenation, a call result) is released after the
+                // comparison, and a variable/field stays untouched.
+                let (a_op, a_temp) = self.lower_readonly_operand(a);
+                let (b_op, b_temp) = self.lower_readonly_operand(b);
+                let name = if *negated { "str_ne" } else { "str_eq" };
+                let dest = self.emit_intrinsic_call(name, vec![a_op, b_op], TyKind::Bool);
+                for temp in [a_temp, b_temp].into_iter().flatten() {
+                    self.push_stmt(StatementKind::Drop(Place::from_local(temp)));
+                }
+                Rvalue::Use(Operand::Copy(Place::from_local(dest)))
             }
             Expr::DynCast(value, vtid, line, column) => {
                 self.dyn_vtables_used.insert(*vtid);
@@ -443,18 +452,6 @@ fn map_bin_op(op: &Kind) -> BinOp {
     }
 }
 
-pub(super) fn classify_cast(from: TyKind, to: TyKind) -> CastKind {
-    match (from, to) {
-        (TyKind::Int(_), TyKind::Int(_)) => CastKind::IntToInt,
-        (TyKind::Int(_), TyKind::Float(_)) => CastKind::IntToFloat,
-        (TyKind::Float(_), TyKind::Int(_)) => CastKind::FloatToInt,
-        (TyKind::Float(_), TyKind::Float(_)) => CastKind::FloatToFloat,
-        (TyKind::Ptr(_) | TyKind::PtrMut(_), TyKind::Ptr(_) | TyKind::PtrMut(_)) => {
-            CastKind::PtrToPtr
-        }
-        _ => CastKind::Misc,
-    }
-}
 
 pub(super) fn expr_source_pos(expr: &Expr) -> Option<(usize, usize)> {
     match expr {

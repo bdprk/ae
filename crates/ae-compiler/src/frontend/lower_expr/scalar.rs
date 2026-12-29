@@ -6,7 +6,95 @@ impl<'a> Parser<'a> {
     pub(in crate::frontend) fn lower_scalar_body_expression(
         &mut self,
         expression: &ae_syntax::expression::Expression,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
+    ) -> Result<(Expr, Type), ae_span::Diagnostic> {
+        use ae_syntax::expression::ExpressionKind;
+        if matches!(expression.kind, ExpressionKind::Call { .. }) {
+            return self.lower_scalar_call(expression, slots);
+        }
+        self.lower_operator_tree(expression, slots)
+    }
+
+    fn lower_operator_tree(
+        &mut self,
+        expression: &ae_syntax::expression::Expression,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
+    ) -> Result<(Expr, Type), ae_span::Diagnostic> {
+        use ae_syntax::expression::ExpressionKind;
+        // Keep operator chains off the native stack. In particular the left
+        // operand's move must be visible before visiting the right operand.
+        use ae_syntax::expression::Expression;
+        enum Step<'e> {
+            Visit(&'e Expression),
+            Prefix(&'e Expression, &'e Kind, (usize, usize)),
+            Left(&'e Expression, &'e Expression, &'e Kind, &'e Expression),
+            Right(&'e Expression, &'e Kind, (usize, usize)),
+        }
+        let mut work = vec![Step::Visit(expression)];
+        let mut values: Vec<(Expr, Type)> = Vec::new();
+        while let Some(step) = work.pop() {
+            match step {
+                Step::Visit(e) => match &e.kind {
+                    ExpressionKind::Group(inner) => work.push(Step::Visit(inner)),
+                    ExpressionKind::Prefix { operator, operand } => {
+                        self.seek_scalar_offset(e.range.start);
+                        work.push(Step::Prefix(e, operator, self.position()));
+                        work.push(Step::Visit(operand));
+                    }
+                    ExpressionKind::Binary { left, operator, right } => {
+                        work.push(Step::Left(e, left, operator, right));
+                        work.push(Step::Visit(left));
+                    }
+                    ExpressionKind::Call { .. } => values.push(self.lower_scalar_call(e, slots)?),
+                    _ => values.push(self.lower_scalar_primary(e, slots)?),
+                },
+                Step::Prefix(e, operator, position) => {
+                    let operand = values.pop().expect("prefix operand");
+                    self.seek_scalar_offset(e.range.end);
+                    let fact = self.resolved_expressions().scalar_expression_types.get(&e.range).copied();
+                    values.push(self.lower_prefix(operator.clone(), operand, position, fact)?);
+                }
+                Step::Left(expression, left, operator, right) => {
+                    let lhs = values.last().expect("left operand");
+                    // A string `+` consumes its left operand before the right
+                    // side is even read: the typed route's postfix layer marks it
+                    // when the operator follows, so `s + s` fails on the second
+                    // read with E0102 (the source's move is already in effect).
+                    if *operator == Kind::Plus && matches!(lhs.1, Type::String | Type::StrView)
+                        && let Expr::Variable(id, Type::String, ..) = &lhs.0 {
+                            self.legacy_borrow.moved.insert(*id);
+                        }
+                    self.seek_scalar_offset(left.range.end);
+                    let position = self.position();
+                    work.push(Step::Right(expression, operator, position));
+                    work.push(Step::Visit(right));
+                }
+                Step::Right(expression, operator, position) => {
+                    let rhs = values.pop().expect("right operand");
+                    let lhs = values.pop().expect("left operand");
+                    self.seek_scalar_offset(expression.range.end);
+                    // The right operand is consumed by the same `+`; the left
+                    // one's move is already recorded above.
+                    let concat = *operator == Kind::Plus
+                        && matches!(lhs.1, Type::String | Type::StrView)
+                        && matches!(rhs.1, Type::String | Type::StrView);
+                    if concat
+                        && let Expr::Variable(id, Type::String, ..) = &rhs.0 {
+                            self.legacy_borrow.moved.insert(*id);
+                        }
+                    let fact = self.resolved_expressions().scalar_expression_types.get(&expression.range).copied();
+                    values.push(self.lower_infix(lhs, operator.clone(), rhs, position, fact)?);
+                }
+            }
+        }
+        debug_assert_eq!(values.len(), 1);
+        Ok(values.pop().expect("expression result"))
+    }
+
+    fn lower_scalar_primary(
+        &mut self,
+        expression: &ae_syntax::expression::Expression,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         Ok(match &expression.kind {
@@ -66,7 +154,6 @@ impl<'a> Parser<'a> {
                     return Err(self.error_at(expression.range.start, &format!("unknown variable '{name}'")).with_code("E0101"));
                 }
             }
-            ExpressionKind::Group(inner) => self.lower_scalar_body_expression(inner, slots)?,
             ExpressionKind::Closure { .. } => {
                 self.seek_scalar_offset(expression.range.start);
                 let lowered = self.closure_literal()?;
@@ -209,41 +296,6 @@ impl<'a> Parser<'a> {
             }
             ExpressionKind::Struct { .. } => self.lower_scalar_struct(expression, slots)?,
             ExpressionKind::Field { .. } => self.lower_scalar_field(expression, slots)?,
-            ExpressionKind::Prefix { operator, operand } => {
-                self.seek_scalar_offset(expression.range.start);
-                let position = self.position();
-                let operand = self.lower_scalar_body_expression(operand, slots)?;
-                self.seek_scalar_offset(expression.range.end);
-                let fact = self.resolved_expressions().scalar_expression_types.get(&expression.range).copied();
-                self.lower_prefix(operator.clone(), operand, position, fact)?
-            }
-            ExpressionKind::Binary { left, operator, right } => {
-                let lhs = self.lower_scalar_body_expression(left, slots)?;
-                // A string `+` consumes its left operand before the right
-                // side is even read: the typed route's postfix layer marks it
-                // when the operator follows, so `s + s` fails on the second
-                // read with E0102 (the source's move is already in effect).
-                if *operator == Kind::Plus && matches!(lhs.1, Type::String | Type::StrView)
-                    && let Expr::Variable(id, Type::String, ..) = &lhs.0 {
-                        self.legacy_borrow.moved.insert(*id);
-                    }
-                self.seek_scalar_offset(left.range.end);
-                let position = self.position();
-                let rhs = self.lower_scalar_body_expression(right, slots)?;
-                self.seek_scalar_offset(expression.range.end);
-                // The right operand is consumed by the same `+`; the left
-                // one's move is already recorded above.
-                let concat = *operator == Kind::Plus
-                    && matches!(lhs.1, Type::String | Type::StrView)
-                    && matches!(rhs.1, Type::String | Type::StrView);
-                if concat
-                    && let Expr::Variable(id, Type::String, ..) = &rhs.0 {
-                        self.legacy_borrow.moved.insert(*id);
-                    }
-                let fact = self.resolved_expressions().scalar_expression_types.get(&expression.range).copied();
-                self.lower_infix(lhs, operator.clone(), rhs, position, fact)?
-            }
-            ExpressionKind::Call { .. } => self.lower_scalar_call(expression, slots)?,
             ExpressionKind::Qualified { .. } => {
                 // A payload-free variant path (`Shape::Empty`) lowers from the
                 // shared node. A generic prelude variant without its type
@@ -333,7 +385,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_scalar_index(
         &mut self,
         expression: &ae_syntax::expression::Expression,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         let ExpressionKind::Index { base, index } = &expression.kind else {
@@ -413,7 +465,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_scalar_field(
         &mut self,
         expression: &ae_syntax::expression::Expression,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         let ExpressionKind::Field { .. } = &expression.kind else {

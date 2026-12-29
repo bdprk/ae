@@ -1,4 +1,4 @@
-use "../std/std/json_read.ae";
+use "../std/std/json.ae";
 
 fn main() {
     let doc = "{\"name\":\"ae\",\"version\":1,\"ok\":true,\"tags\":[\"lang\",\"fast\"],\"meta\":null}";

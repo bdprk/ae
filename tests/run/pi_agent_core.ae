@@ -1,5 +1,5 @@
 use "../../std/std/event_loop.ae";
-use "../../std/std/json_rpc.ae";
+use "../../std/std/json.ae";
 use "../../std/std/log.ae";
 use "../../std/std/proc.ae";
 use "../../std/std/sync/cancel.ae";

@@ -77,8 +77,7 @@ mod tests {
         let mut state = 0x5eed_1234_abcd_0001u64;
         let mut cases = 0usize;
         // The default sweep: 10,000 mutations over nine seeds. Each case
-        // runs through the real entry (which hops to a 16 MB worker
-        // thread), so the suite stays around eight seconds; the 50,000
+        // runs through the real entry on the test thread. The 50,000
         // audit gate is the #[ignore] twin below, run by its own CI step.
         for _ in 0..10_000 {
             let seed = SEEDS[(next(&mut state) as usize) % SEEDS.len()];
@@ -92,8 +91,7 @@ mod tests {
 
     // One structured regression for the crash found during this audit: a
     // complete `main` behind a malformed generic body used to drive the
-    // front end past a 2 MB thread's stack (the large-stack worker in
-    // `check_source_diagnostic` answers with a diagnostic instead).
+    // front end past a 2 MB thread's stack.
     #[test]
     fn malformed_generic_body_before_a_complete_main_returns_a_diagnostic() {
         let source = "trait Area { fn area(&self) -> i64; }\n\

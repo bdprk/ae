@@ -465,7 +465,7 @@ impl Parser<'_> {
         position: usize,
         sig: usize,
         argument: Option<&ae_syntax::expression::Expression>,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Argument, ae_span::Diagnostic> {
         let expected = Type::Fn(sig);
         let (params, returns) = self.tables.ctx.fn_sig(sig);

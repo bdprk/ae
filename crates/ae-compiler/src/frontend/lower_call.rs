@@ -12,7 +12,7 @@ impl<'a> Parser<'a> {
         &mut self,
         name: &str,
         call: &ae_syntax::expression::Expression,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         let ExpressionKind::Call { arguments, .. } = &call.kind else {
@@ -321,7 +321,7 @@ impl<'a> Parser<'a> {
         signature: Signature,
         expression: &ae_syntax::expression::Expression,
         arguments: &[ae_syntax::expression::Expression],
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
         let wants_mut = matches!(signature.params.first(), Some(Type::StructMut(_)));
         let wants_ref = matches!(signature.params.first(), Some(Type::StructRef(_)));
@@ -363,7 +363,7 @@ impl<'a> Parser<'a> {
         method_name: &str,
         signature: &Signature,
         arguments: &[ae_syntax::expression::Expression],
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Vec<Argument>, ae_span::Diagnostic> {
         let params = signature.params.get(1..).unwrap_or(&[]);
         if arguments.len() > params.len() {
@@ -389,7 +389,7 @@ impl<'a> Parser<'a> {
         signature: Signature,
         expression: &ae_syntax::expression::Expression,
         arguments: &[ae_syntax::expression::Expression],
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
         let wants_mut = matches!(signature.params.first(), Some(Type::StructMut(_)));
         let wants_ref = matches!(signature.params.first(), Some(Type::StructRef(_)));
@@ -432,7 +432,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_scalar_array_index(
         &mut self,
         index: &ae_syntax::expression::Expression,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Expr, ae_span::Diagnostic> {
         let (value, ty) = self.lower_scalar_body_expression(index, slots)?;
         let scalar = self.checked_scalar(Some(&index.range)).or_else(|| ty.scalar());
@@ -443,7 +443,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_propagating_call(
         &mut self,
         operand: &ae_syntax::expression::Expression,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         // A direct call or a variant construction the shared route already
         // lowers needs no typed token parse; anything else keeps the fallback.
@@ -474,7 +474,7 @@ impl<'a> Parser<'a> {
     pub(super) fn spawn_callable_with(
         &mut self,
         callable: Option<&ae_syntax::expression::Expression>,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         if let Some(argument) = callable {

@@ -336,7 +336,7 @@ impl<'a> Parser<'a> {
         let supports_field = |expression: &ae_syntax::expression::Expression, role| {
             // A match subject: `match self` is valid when this body's
             // receiver is an enum (by-value dispatch or a generic instance).
-            if role == ae_resolve::Role::Borrow {
+            if role == ae_hir::resolver::Role::Borrow {
                 return matches!(&expression.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(name)) if name == "self")
                     && (matches!(self.sig.receiver, Some(Type::Enum(..))) || matches!(self.sig.impl_self, Some(Type::Enum(..))));
             }
@@ -345,7 +345,7 @@ impl<'a> Parser<'a> {
             // and the lowering resolves the generic instance lazily (it owns
             // `&mut self` and emits the typed diagnostics when the method is
             // missing), so the gate never depends on instantiation order.
-            if role == ae_resolve::Role::Call {
+            if role == ae_hir::resolver::Role::Call {
                 if method_calls.get(&expression.range.start).copied().unwrap_or(false) {
                     return true;
                 }
@@ -394,13 +394,13 @@ impl<'a> Parser<'a> {
             // the vector owns its element bytes, and a per-element struct
             // rebuild is not in the typed surface. Refuse it here so the
             // diagnostic stays the route denial instead of a lowering error.
-            if role == ae_resolve::Role::Write && field_chain_has_index(expression) {
+            if role == ae_hir::resolver::Role::Write && field_chain_has_index(expression) {
                 return false;
             }
             let def = match role {
-                ae_resolve::Role::Read => resolved.scalar_reads.get(&root.range.start)
+                ae_hir::resolver::Role::Read => resolved.scalar_reads.get(&root.range.start)
                     .or_else(|| resolved.call_definitions.get(&root.range.start)),
-                ae_resolve::Role::Write => resolved.scalar_writes.get(&root.range.start),
+                ae_hir::resolver::Role::Write => resolved.scalar_writes.get(&root.range.start),
                 _ => return false,
             };
             let Some(def) = def else { return false };
@@ -410,14 +410,14 @@ impl<'a> Parser<'a> {
                 // write there. A local from an explicit generic call is the
                 // same shape for reads — its type exists only at lowering.
                 return match role {
-                    ae_resolve::Role::Write => resolved.struct_field_writes.contains(&expression.range.start)
+                    ae_hir::resolver::Role::Write => resolved.struct_field_writes.contains(&expression.range.start)
                         || resolved.owned_field_writes.contains(&expression.range.start)
                         // A body local declared after the entry scope (a
                         // generic-instance binding, `var p = Pair[..] { .. }`):
                         // the lowering's FieldStore arm validates the receiver
                         // type, the field, and the binding's mutability.
                         || resolved.scalar_writes.contains_key(&root.range.start),
-                    ae_resolve::Role::Read => resolved.struct_field_reads.contains(&expression.range.start)
+                    ae_hir::resolver::Role::Read => resolved.struct_field_reads.contains(&expression.range.start)
                         || resolved.generic_call_bindings.contains(def)
                         || matches!(&root.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(name))
                             if local_structs.get(name).is_some_and(|&ty| !field_chain_is_bare(expression)
@@ -442,7 +442,7 @@ impl<'a> Parser<'a> {
                     _ => false,
                 };
             };
-            if role == ae_resolve::Role::Write && !matches!(ty, Type::StructMut(_) | Type::Struct(_) | Type::StructRef(_)) {
+            if role == ae_hir::resolver::Role::Write && !matches!(ty, Type::StructMut(_) | Type::Struct(_) | Type::StructRef(_)) {
                 return false;
             }
             if field_chain_is_bare(expression) {
@@ -457,19 +457,19 @@ impl<'a> Parser<'a> {
                     .is_some_and(|field| scalar_type(field)
                         // A raw pointer field reads as its address (a copyable
                         // value with no release surface).
-                        || (role == ae_resolve::Role::Read && matches!(field, Type::Ptr(_) | Type::PtrMut(_)))
+                        || (role == ae_hir::resolver::Role::Read && matches!(field, Type::Ptr(_) | Type::PtrMut(_)))
                         // A string field reads as a borrowed view (print, a
                         // borrow argument, a comparison); binding it as a value
                         // is the binding arm's own move rejection.
-                        || (role == ae_resolve::Role::Read && matches!(field, Type::String))
+                        || (role == ae_hir::resolver::Role::Read && matches!(field, Type::String))
                         // A copy-semantics handle field reads as a value
                         // (`cell_add(r.refs, 1)` through a borrowed receiver):
                         // passing one never moves or releases anything, the
                         // same rule the slot guard applies to handle locals.
-                        || (role == ae_resolve::Role::Read && matches!(field, Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan | Type::Exec | Type::Pool | Type::Guard))
+                        || (role == ae_hir::resolver::Role::Read && matches!(field, Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan | Type::Exec | Type::Pool | Type::Guard))
                         // A struct field is a chain step too (`v[0].inner.radius`).
-                        || (role == ae_resolve::Role::Read && matches!(field, Type::Struct(_)))
-                        || (role == ae_resolve::Role::Write
+                        || (role == ae_hir::resolver::Role::Read && matches!(field, Type::Struct(_)))
+                        || (role == ae_hir::resolver::Role::Write
                             && matches!(field, Type::String | Type::Vector(_) | Type::MapOf(_))))
             }
         };

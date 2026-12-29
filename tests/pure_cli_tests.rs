@@ -636,3 +636,39 @@ fn edition_2027_imports_obey_the_owning_package_and_ignore_vec_in_paths() {
     assert!(String::from_utf8_lossy(&invalid.stderr).contains("ae fix --edition 2027"));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn spec_examples_compile_and_run_in_the_documented_edition() {
+    let out = Command::new(env!("CARGO_BIN_EXE_ae")).arg("spec").output().unwrap();
+    assert!(out.status.success());
+    assert!((4096..=6144).contains(&out.stdout.len()), "{} bytes", out.stdout.len());
+    let page = String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n");
+    let mut cases = 0;
+    let mut edition = "2026";
+    let mut lines = page.lines();
+    while let Some(line) = lines.next() {
+        if line.starts_with("## ") && line.contains("Edition 2027") {
+            edition = "2027";
+        }
+        if line != "```ae" { continue; }
+        cases += 1;
+        let source = lines.by_ref().take_while(|s| *s != "```").collect::<Vec<_>>().join("\n");
+        assert_eq!(lines.next(), Some("```text"), "missing output for example {cases}");
+        let expected = lines.by_ref().take_while(|s| *s != "```").collect::<Vec<_>>().join("\n") + "\n";
+        let dir = temp_dir("spec");
+        fs::create_dir(dir.join("src")).unwrap();
+        fs::write(dir.join("ae.toml"), format!("[package]\nname = 'demo'\nversion = '0.1.0'\nedition = '{edition}'\nae = '1.0.2'\n")).unwrap();
+        fs::write(dir.join("src/main.ae"), &source).unwrap();
+        for interp in [false, true] {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_ae"));
+            cmd.current_dir(&dir).env("AE_STD", PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("std")).arg("run");
+            if interp { cmd.arg("--interp"); }
+            let output = cmd.output().unwrap();
+            assert!(output.status.success(), "example {cases}, interp={interp}: {}", String::from_utf8_lossy(&output.stderr));
+            assert_eq!(String::from_utf8(output.stdout).unwrap().replace("\r\n","\n"), expected, "example {cases}, interp={interp}");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+    assert!(cases >= 4);
+    assert_eq!(cases, page.matches("```ae").count());
+}

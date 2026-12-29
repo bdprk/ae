@@ -36,7 +36,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_slice_bound(
         &mut self,
         range: std::ops::Range<usize>,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Expr, ae_span::Diagnostic> {
         let start = self.cursor.tokens.partition_point(|token| token.offset < range.start);
         let Ok((expression, _)) = ae_syntax::expression::parse_expression_tokens(&self.cursor.file, self.cursor.source, &self.cursor.tokens, start, false) else {

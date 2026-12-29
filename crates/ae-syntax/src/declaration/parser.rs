@@ -175,6 +175,7 @@ impl<'a> DeclarationParser<'a> {
             let (name_range, end) = (token.offset..token.end, token.end);
             self.pos += 1;
             return Ok(Some(TypedName {
+                borrowed_receiver: true,
                 name: "self".to_owned(),
                 name_range,
                 mutable,
@@ -192,6 +193,7 @@ impl<'a> DeclarationParser<'a> {
             let (name_range, end) = (token.offset..token.end, token.end);
             self.pos += 1;
             return Ok(Some(TypedName {
+                borrowed_receiver: false,
                 name: "self".to_owned(),
                 name_range,
                 mutable: false,
@@ -230,6 +232,7 @@ impl<'a> DeclarationParser<'a> {
                 self.ty(&[Kind::Comma, Kind::RParen, Kind::LBrace], false)?
             };
             names.push(TypedName {
+                borrowed_receiver: false,
                 name,
                 name_range,
                 mutable,
@@ -334,6 +337,7 @@ impl<'a> DeclarationParser<'a> {
                     self.take(Kind::Colon)?;
                     let ty = self.ty(&[Kind::Comma, Kind::RParen], false)?;
                     parameters.push(TypedName {
+                        borrowed_receiver: false,
                         name: parameter,
                         name_range: parameter_range,
                         mutable: false,

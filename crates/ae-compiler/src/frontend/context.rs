@@ -50,6 +50,7 @@ pub struct CompileContext {
     pub(super) warned_deprecated: HashSet<String>,
     /// Names declared `#[unstable]` (S1.D.2); the warning is once per name.
     pub(super) unstable_fns: HashSet<String>,
+    pub(super) emitted_warning: bool,
     pub(super) warned_unstable: HashSet<String>,
     /// Grammar edition of the file currently being parsed. The loader sets
     /// this per package source root (roadmap D3); bare-file compilation and
@@ -82,8 +83,9 @@ impl CompileContext {
             deprecated_fns: HashSet::new(),
             warned_deprecated: HashSet::new(),
             unstable_fns: HashSet::new(),
+            emitted_warning: false,
             warned_unstable: HashSet::new(),
-            current_edition: Edition::default(),
+            current_edition: Edition::Legacy,
         };
         let i64_id = ctx.intern_vector_elem(Type::Int(IntTy::I64));
         let str_id = ctx.intern_vector_elem(Type::String);
@@ -115,7 +117,7 @@ impl CompileContext {
 
     /// The edition a file belongs to, from the longest matching package root.
     pub(super) fn edition_for(&self, path: &Path) -> Edition {
-        self.package_imports.edition_for(path).unwrap_or_default()
+        self.package_imports.edition_for(path).unwrap_or(Edition::Legacy)
     }
 
     pub(super) fn register_extern(&mut self, id: usize, c_name: String, params: Vec<Type>, ret: Type) {

@@ -1,9 +1,7 @@
-// Legacy two-argument padding API. Import pad_display.ae directly when
-// combining table formatting with core/string_utils.ae's three-argument pad_right.
+// Compatibility façade for the legacy two-argument table padding API.
+// Real implementations live in pad_display.ae. The legacy two-argument
+// `pad_right` alias was removed: AE flattens imports into one namespace,
+// so it collided with the three-argument filler `pad_right` in
+// core/string_utils.ae / fmt.ae (no overloading). Use `table_pad_right`
+// for byte padding, `pad_right_display` for terminal columns.
 use "./pad_display.ae";
-
-/// Right-pad `text` with spaces to at least `width` bytes.
-#[stable]
-pub fn pad_right(text: &string, width: i64) -> string {
-    return table_pad_right(text, width);
-}

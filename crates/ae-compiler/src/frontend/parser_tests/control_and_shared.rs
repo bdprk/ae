@@ -6,7 +6,7 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         let start = source.find(comparison).unwrap();
         assert_eq!(
             parser.resolved_expressions().scalar_expression_types.get(&(start..start + comparison.len())),
-            Some(&ae_resolve::resolve::ExpressionType::Checked(ae_ty::Scalar::Bool)),
+            Some(&ae_hir::resolver::resolve::ExpressionType::Checked(ae_ty::Scalar::Bool)),
         );
         parser.seek_scalar_offset(source.find("{ let local").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved scalar route").unwrap();

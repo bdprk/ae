@@ -8,6 +8,10 @@ pub mod borrowck;
 pub mod eval;
 pub mod fmt;
 pub mod ir;
+mod lower;
+mod pipeline;
+pub use lower::lower_thir;
+pub use pipeline::optimize_and_check;
 pub mod opt;
 pub mod validate;
 
@@ -20,6 +24,7 @@ pub use eval::{
 };
 pub use fmt::{format_body, format_ty};
 pub use ir::{
+    classify_cast,
     AggregateKind, AssertMessage, BasicBlockData, BasicBlockId, BinOp, Body, BorrowKind, CastKind,
     ConstFloat, ConstValue, Constant, DynReceiver, DynVtableInfo, DynVtableMethodInfo, LocalDecl,
     LocalId, LocalKind, MirProgram, Mutability, Operand, Place, ProgramMeta, ProjectionElem,

@@ -35,7 +35,7 @@ impl ModuleLayoutInfo {
                 enum_layouts.entry(id).or_insert_with(|| variants.clone());
             }
             for decl in &body.locals {
-                if is_aggregate_ty(decl.ty) {
+                if is_aggregate_ty(decl.ty) || matches!(decl.ty, TyKind::StructRef(_) | TyKind::StructMut(_)) {
                     uses_linear_memory = true;
                 }
             }
@@ -308,6 +308,7 @@ pub(crate) fn place_ty(
     let mut active_variant: Option<usize> = None;
     for elem in &place.projection {
         cur = match (cur, *elem) {
+            (TyKind::StructRef(id) | TyKind::StructMut(id), ProjectionElem::Deref) => TyKind::Struct(id),
             (TyKind::Enum(_, _), ProjectionElem::Downcast(variant_idx)) => {
                 active_variant = Some(variant_idx);
                 cur
@@ -367,23 +368,38 @@ pub(crate) fn emit_place_addr(
     place: &Place,
     instrs: &mut Vec<WasmInstr>,
 ) -> Result<(u32, TyKind), WasmEmitError> {
-    let base_offset = frame_offsets
-        .get(place.local.index())
-        .and_then(|&o| o)
-        .ok_or_else(|| WasmEmitError::UnsupportedFeature {
+    let mut cur_ty = body.locals[place.local.index()].ty;
+    let mut projection = place.projection.iter();
+    let mut active_variant: Option<usize> = None;
+    // A reference local already contains the caller's linear-memory address.
+    // Owned aggregates instead start at an offset in this function's frame.
+    let mut const_offset = if let TyKind::StructRef(id) | TyKind::StructMut(id) = cur_ty {
+        if !matches!(projection.next(), Some(ProjectionElem::Deref)) {
+            return Err(WasmEmitError::UnsupportedFeature {
+                body_name: body.name.clone(),
+                detail: "struct reference requires dereference".to_owned(),
+            });
+        }
+        let address = local_map[place.local.index()].ok_or_else(|| WasmEmitError::UnsupportedFeature {
+            body_name: body.name.clone(),
+            detail: "missing struct reference local".to_owned(),
+        })?;
+        instrs.push(WasmInstr::LocalGet(address));
+        cur_ty = TyKind::Struct(id);
+        0
+    } else {
+        let fp = fp_local.ok_or_else(|| WasmEmitError::UnsupportedFeature {
+            body_name: body.name.clone(),
+            detail: "missing frame pointer local".to_owned(),
+        })?;
+        instrs.push(WasmInstr::LocalGet(fp));
+        frame_offsets[place.local.index()].ok_or_else(|| WasmEmitError::UnsupportedFeature {
             body_name: body.name.clone(),
             detail: format!("local _{} has no stack-frame slot", place.local.0),
-        })?;
-    let fp = fp_local.ok_or_else(|| WasmEmitError::UnsupportedFeature {
-        body_name: body.name.clone(),
-        detail: "missing frame pointer local".to_owned(),
-    })?;
-    let mut cur_ty = body.locals[place.local.index()].ty;
-    let mut const_offset = base_offset;
-    let mut active_variant: Option<usize> = None;
-    instrs.push(WasmInstr::LocalGet(fp));
+        })?
+    };
 
-    for elem in &place.projection {
+    for elem in projection {
         match (cur_ty, *elem) {
             (TyKind::Enum(_, _), ProjectionElem::Downcast(variant_idx)) => {
                 active_variant = Some(variant_idx);

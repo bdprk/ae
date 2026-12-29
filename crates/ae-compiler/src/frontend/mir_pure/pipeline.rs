@@ -8,7 +8,7 @@ pub(in crate::frontend) fn program_borrowck_diagnostics(program: &Program) -> Re
 /// Lowers, optimizes, validates, and borrow-checks an already parsed program.
 pub(in crate::frontend) fn compile_program_pure_mir_bodies(program: &Program) -> Result<Vec<Body>, String> {
     let mut bodies = lower_program_to_pure_mir(program)?;
-    optimize_and_check_program_bodies(&mut bodies, Some(program))?;
+    optimize_and_check_program_bodies(&mut bodies, program)?;
     if let Some(diagnostic) = program.ctx.take_deferred_stmt_error() {
         return Err(diagnostic.to_string());
     }
@@ -88,7 +88,7 @@ pub fn format_pure_mir_path_with_imports(
 ) -> Result<String, String> {
     let program = loader::load_program_with_imports(path, imports)?;
     let mut bodies = lower_program_to_pure_mir(&program)?;
-    optimize_and_check_program_bodies(&mut bodies, Some(&program))?;
+    optimize_and_check_program_bodies(&mut bodies, &program)?;
     let mut out = String::new();
     for (idx, body) in bodies.iter().enumerate() {
         if idx > 0 {

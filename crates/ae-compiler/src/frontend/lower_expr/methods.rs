@@ -5,7 +5,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_scalar_method_call(
         &mut self,
         expression: &ae_syntax::expression::Expression,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         let ExpressionKind::Call { callee, arguments } = &expression.kind else {

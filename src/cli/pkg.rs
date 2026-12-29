@@ -138,3 +138,25 @@ pub(super) fn cmd_deps(args: &[OsString]) -> Result<u8, Failure> {
     print!("{description}");
     Ok(0)
 }
+
+pub(super) fn cmd_audit(args: &[OsString], offline: bool) -> Result<u8, Failure> {
+    let mut dev = false;
+    let mut project = None;
+    for arg in &args[1..] {
+        if arg == "--dev" {
+            dev = true;
+        } else if arg.to_string_lossy().starts_with('-') || project.is_some() {
+            return Err(Failure::usage("usage: ae audit [project] [--offline] [--dev]"));
+        } else {
+            project = Some(package::manifest_path(Path::new(arg))
+                .ok_or("expected a package directory or ae.toml")?);
+        }
+    }
+    let manifest = match project {
+        Some(path) => path,
+        None => package::discover_manifest()?,
+    };
+    let (report, violations) = package::audit_graph(&manifest, package::EntryOptions { offline, dev })?;
+    print!("{report}");
+    Ok(u8::from(violations != 0))
+}

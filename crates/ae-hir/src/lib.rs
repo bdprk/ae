@@ -16,13 +16,19 @@ use ae_syntax::statement::{ElseBranch, Statement, StatementKind};
 use std::collections::HashMap;
 use std::ops::Range;
 
-pub use ae_resolve::DefId;
-use ae_resolve::resolve::ExpressionType;
+pub use ae_ty::DefId;
+use crate::resolver::resolve::ExpressionType;
 
+pub mod resolver;
+pub mod paths;
+mod package;
+pub use package::PackageImports;
 pub mod dump;
 pub mod edition;
 pub mod features;
 pub mod owned;
+pub mod body;
+pub use body::lower_source;
 
 pub use edition::Edition;
 pub use features::{FeatureGate, FeatureStatus, FEATURES, lookup_feature};
@@ -117,6 +123,7 @@ pub enum HirStmtKind {
     Break,
     Continue,
     Unsafe,
+    Defer,
     Expr,
 }
 
@@ -155,7 +162,7 @@ pub struct HirPat<'a> {
 /// Build the HIR view for one parsed module. With a resolution, items and
 /// locals carry their `DefId` and functions carry their closure bodies;
 /// without one, the syntax-only view still has stable ids.
-pub fn build<'a>(module: &'a ae_resolve::Module, resolution: Option<&'a ae_resolve::resolve::Resolution>) -> HirModule<'a> {
+pub fn build<'a>(module: &'a crate::resolver::Module, resolution: Option<&'a crate::resolver::resolve::Resolution>) -> HirModule<'a> {
     let mut ids = Ids(0);
     let opaque_bodies = Vec::new();
     let mut items = Vec::new();
@@ -214,7 +221,7 @@ impl Ids {
 
 fn header<'a>(
     declaration: &'a Declaration,
-    resolution: Option<&'a ae_resolve::resolve::Resolution>,
+    resolution: Option<&'a crate::resolver::resolve::Resolution>,
     ids: &mut Ids,
 ) -> HirItemHeader<'a> {
     let def = resolution.and_then(|resolution| resolution.defs.iter()
@@ -235,8 +242,8 @@ fn header<'a>(
 fn function_item<'a>(
     declaration: &'a Declaration,
     unit: usize,
-    module: &'a ae_resolve::Module,
-    resolution: Option<&'a ae_resolve::resolve::Resolution>,
+    module: &'a crate::resolver::Module,
+    resolution: Option<&'a crate::resolver::resolve::Resolution>,
     locals: &HashMap<usize, DefId>,
     facts: &HashMap<usize, ExpressionType>,
     ids: &mut Ids,
@@ -345,6 +352,10 @@ fn statement_node<'a>(statement: &'a Statement, locals: &HashMap<usize, DefId>, 
                 statements.extend(arm.body.iter().map(|statement| statement_node(statement, locals, facts, ids)));
             }
             HirStmtKind::Match
+        }
+        StatementKind::Defer(body) => {
+            statements.extend(body.iter().map(|statement| statement_node(statement, locals, facts, ids)));
+            HirStmtKind::Defer
         }
         StatementKind::Unsafe(body) => {
             statements.extend(body.iter().map(|statement| statement_node(statement, locals, facts, ids)));
@@ -464,7 +475,7 @@ struct Square { side: i64 }
 impl Area for Square { fn area(shape: Square) -> i64 { return shape.side * shape.side; } }
 fn main() { let square = Square { side: 3 }; for i in 0..2 { print(i); } }
 ";
-        let module = ae_resolve::parse_module("case.ae", source).unwrap();
+        let module = crate::resolver::parse_module("case.ae", source).unwrap();
         let hir = build(&module, None);
         assert!(hir.opaque_bodies.is_empty(), "trait bodies must be structured");
         let mut ids = Vec::new();

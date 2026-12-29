@@ -33,6 +33,7 @@ pub(crate) fn entry_path_inner(input: &Path, refresh_registry: bool, options: En
         // grammar edition the parser must use for its own sources.
         let canonical = manifest.canonicalize().map_err(|error| format!("{}: {error}", manifest.display()))?;
         let mut imports = ae_compiler::frontend::PackageImports::new();
+        if package.forbid_unsafe { imports.forbid_unsafe(canonical.with_file_name("src")); }
         imports.insert_package(canonical.with_file_name("src"), Default::default(), edition);
         return Ok(PackageEntry { path: manifest.with_file_name("src").join("main.ae"), imports, lock: None });
     }

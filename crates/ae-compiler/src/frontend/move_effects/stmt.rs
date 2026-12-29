@@ -192,7 +192,7 @@ pub(in crate::frontend) fn walk_statement(statement: &Statement, moved: &mut dyn
         Statement::Frees(_) => None,
         // An `unsafe` block lowers transparently into the CFG, but the walk
         // stays complete for any caller that hands it the raw tree.
-        Statement::Unsafe(inner) => walk_statements_reads(inner, moved),
+        Statement::Unsafe(inner) | Statement::Defer(inner) => walk_statements_reads(inner, moved),
         // A pointer write reads the pointer variable; the value is written
         // into untracked storage, so the right side is a plain read (M2.12
         // slice 3 — non-owned pointees only).

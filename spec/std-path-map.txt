@@ -222,3 +222,11 @@ std/std/mcp_server.ae -> std/mcp.ae
 std/std/mcp_stdio_agent.ae -> std/mcp.ae
 std/std/mcp_tool_adapter.ae -> std/mcp.ae
 std/std/mcp_tools.ae -> std/mcp.ae
+
+std/std/json_builder.ae -> std/json.ae
+std/std/json_path.ae -> std/json.ae
+std/std/json_read.ae -> std/json.ae
+std/std/json_rpc.ae -> std/json.ae
+std/std/jsonl.ae -> std/json.ae
+std/std/sort_i64.ae -> std/vec.ae
+std/std/range_i64.ae -> std/math.ae

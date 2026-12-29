@@ -1,4 +1,4 @@
-use "../std/std/range_i64.ae";
+use "../std/std/math.ae";
 
 fn main() {
     let a = range_new(10, 20);

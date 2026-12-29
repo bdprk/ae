@@ -1,4 +1,4 @@
-use "std/std/json_rpc.ae";
+use "std/std/json.ae";
 use "std/core/json_value.ae";
 
 fn main() {

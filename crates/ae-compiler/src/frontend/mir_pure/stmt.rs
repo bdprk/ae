@@ -569,7 +569,7 @@ impl PureMirBuilder<'_> {
             | Statement::Exit(..)
             | Statement::Break
             | Statement::Continue(..)
-            | Statement::Unsafe(..) => {
+            | Statement::Unsafe(..) | Statement::Defer(..) => {
                 self.push_stmt(StatementKind::Nop);
             }
         }

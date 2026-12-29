@@ -118,8 +118,8 @@ fn dump_pattern(pattern: &HirPat<'_>, depth: usize, out: &mut String) {
     }
 }
 
-fn fact(fact: Option<ae_resolve::resolve::ExpressionType>) -> String {
-    use ae_resolve::resolve::ExpressionType;
+fn fact(fact: Option<crate::resolver::resolve::ExpressionType>) -> String {
+    use crate::resolver::resolve::ExpressionType;
     match fact {
         Some(ExpressionType::Checked(scalar)) => format!(" ty=checked {}", scalar.spelling()),
         Some(ExpressionType::Rejected(_)) => " ty=rejected".to_owned(),
@@ -150,6 +150,7 @@ fn kind(kind: HirStmtKind) -> &'static str {
         HirStmtKind::Match => "match",
         HirStmtKind::Break => "break",
         HirStmtKind::Continue => "continue",
+        HirStmtKind::Defer => "defer",
         HirStmtKind::Unsafe => "unsafe",
         HirStmtKind::Expr => "expr",
     }

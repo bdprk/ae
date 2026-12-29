@@ -1,4 +1,4 @@
-use "../std/std/json_builder.ae";
+use "../std/std/json.ae";
 
 fn main() {
     assert(json_quote("a\"b\\c\nd") == "\"a\\\"b\\\\c\\nd\"");

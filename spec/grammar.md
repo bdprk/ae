@@ -259,7 +259,7 @@ Rules:
 Block       = "{" { Statement } "}" ;
 Statement   = Binding | Assignment | PointerStore | PrintStmt | AssertStmt
             | ReturnStmt | IfStmt | WhileStmt | ForStmt | MatchStmt
-            | BreakStmt | ContinueStmt | UnsafeStmt | ExprStmt ;
+            | BreakStmt | ContinueStmt | UnsafeStmt | DeferStmt | ExprStmt ;
 
 Binding     = ( "let" | "var" ) Ident [ ":" Type ] "=" Expression ";" ;
 Assignment  = Expression AssignOp Expression ";" ;
@@ -278,6 +278,7 @@ MatchArm    = Pattern "=>" Block ;
 BreakStmt   = "break" ";" ;
 ContinueStmt= "continue" ";" ;
 UnsafeStmt  = "unsafe" Block ;
+DeferStmt   = "defer" Block ;
 ExprStmt    = Expression ";" ;
 ```
 
@@ -292,6 +293,9 @@ Notes:
   as a struct literal.
 - `match` arms are `pattern => block`; the body is always a block. `match` is a
   statement, not an expression.
+- The parser recognizes `defer` at the start of a statement when followed by
+  `{`. Other uses remain identifiers. A deferred block takes no trailing
+  semicolon. See [scope exit](semantics.md#4-drop-order).
 - `unsafe { ... }` is a statement-position scope. The body is checked with the
   unsafe gate; `unsafe` cannot appear in expression position.
 - An expression statement is syntactically any expression followed by `;`. The

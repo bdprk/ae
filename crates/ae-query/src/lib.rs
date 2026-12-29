@@ -15,6 +15,7 @@ mod types;
 
 pub use cache::CacheLoadStatus;
 pub use db::QueryDb;
+pub use interface::fingerprint_public_declarations;
 pub use fingerprint::{Fingerprint, FingerprintHasher};
 pub use types::{
     CheckSummary, FileId, FunctionDependencySummary, ParseSummary, QueryError, QueryKey,

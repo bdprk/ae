@@ -125,7 +125,8 @@ fn emit_checked_div_rem(
             instrs.push(WasmInstr::LocalGet(rhs_tmp));
             instrs.push(WasmInstr::I64Const(-1));
             instrs.push(WasmInstr::I64Eq);
-            instrs.push(WasmInstr::I64And);
+            // Both comparison results are i32, even for i64 operands.
+            instrs.push(WasmInstr::I32And);
         } else {
             let min_val = match int_ty {
                 IntTy::I8 => -128,
@@ -342,7 +343,8 @@ fn emit_checked_i64_arith(
             instrs.push(WasmInstr::LocalGet(rhs_tmp));
             instrs.push(WasmInstr::I64Const(-1));
             instrs.push(WasmInstr::I64Eq);
-            instrs.push(WasmInstr::I64And);
+            // Both comparison results are i32, even for i64 operands.
+            instrs.push(WasmInstr::I32And);
             emit_trap_if(instrs);
             instrs.push(WasmInstr::LocalGet(res_tmp));
             instrs.push(WasmInstr::LocalGet(rhs_tmp));

@@ -34,7 +34,7 @@ fn walk_statements(
 ) {
     for statement in statements {
         match statement {
-            Statement::Unsafe(inner) => walk_statements(inner, used, mutated),
+            Statement::Unsafe(inner) | Statement::Defer(inner) => walk_statements(inner, used, mutated),
             // A pointer write uses the pointer variable and the value; the
             // target storage is untracked (M2.12).
             Statement::PtrStore(id, value, ..) => {

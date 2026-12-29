@@ -348,6 +348,19 @@ pub enum CastKind {
     Misc,
 }
 
+pub fn classify_cast(from: TyKind, to: TyKind) -> CastKind {
+    match (from, to) {
+        (TyKind::Int(_), TyKind::Int(_)) => CastKind::IntToInt,
+        (TyKind::Int(_), TyKind::Float(_)) => CastKind::IntToFloat,
+        (TyKind::Float(_), TyKind::Int(_)) => CastKind::FloatToInt,
+        (TyKind::Float(_), TyKind::Float(_)) => CastKind::FloatToFloat,
+        (TyKind::Ptr(_) | TyKind::PtrMut(_), TyKind::Ptr(_) | TyKind::PtrMut(_)) => {
+            CastKind::PtrToPtr
+        }
+        _ => CastKind::Misc,
+    }
+}
+
 /// Aggregate kind for [`Rvalue::Aggregate`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AggregateKind {

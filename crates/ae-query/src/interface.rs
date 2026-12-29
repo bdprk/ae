@@ -55,7 +55,7 @@ pub(crate) fn fingerprint_parse_summary(
     hasher.finish()
 }
 
-pub(crate) fn fingerprint_public_declarations(
+pub fn fingerprint_public_declarations(
     source: &str,
     declarations: &[Declaration],
 ) -> Fingerprint {

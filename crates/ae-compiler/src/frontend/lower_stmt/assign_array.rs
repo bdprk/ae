@@ -14,7 +14,7 @@ impl<'a> Parser<'a> {
     pub(in crate::frontend) fn lower_array_assignment(
         &mut self,
         statement: &ae_syntax::statement::Statement,
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Option<Vec<Statement>>, ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         use ae_syntax::statement::StatementKind;

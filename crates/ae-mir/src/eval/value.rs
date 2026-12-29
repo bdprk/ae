@@ -316,6 +316,15 @@ impl MirEvalError {
         }
     }
 
+    pub(super) fn at_operation(self, line: usize, column: usize) -> Self {
+        if matches!(self, Self::Spanned { .. }) || self.block_id().is_none()
+            || matches!(&self, Self::AssertionFailed { message, .. } if message.starts_with("ae:"))
+        {
+            return self;
+        }
+        Self::Spanned { line, column, source: Box::new(self) }
+    }
+
     pub fn with_body_span(self, body: &crate::ir::Body) -> Self {
         if matches!(self, Self::ProgramExit { .. } | Self::Spanned { .. }) {
             return self;

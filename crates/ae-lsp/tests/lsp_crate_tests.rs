@@ -458,3 +458,27 @@ fn malformed_buffer_symbols_and_close_reopen_invalidation() {
     assert_eq!(clean_symbols.len(), 1);
     assert_eq!(clean_symbols[0].name, "clean");
 }
+
+#[test]
+fn relative_imports_follow_open_change_close_and_reopen() {
+    let mut session = LspSession::new();
+    let cancel = CancelToken::new();
+    let app = "file:///C:/workspace/apps/main.ae";
+    let lib = "file:///C:/workspace/model/types.ae";
+    let source = r#"use "../model/./types.ae"; fn read(x: Data) -> i64 { return x.key; }"#;
+    session.did_open(app, 1, source);
+    let check = |s: &mut LspSession| s.check_with_cancel(app, &cancel).unwrap().imported_interfaces;
+    assert!(check(&mut session).is_empty());
+    let id = session.did_open(lib, 1, "pub struct Data { key: i64 }");
+    let first = check(&mut session);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].0, id);
+    session.did_change(lib, 2, &[TextDocumentContentChangeEvent::full("pub struct Data { key: bool }")]).unwrap();
+    assert_ne!(check(&mut session), first);
+    assert!(session.did_close(lib));
+    assert!(check(&mut session).is_empty());
+    assert_eq!(session.did_open(lib, 3, "pub struct Data { key: i64 }"), id);
+    assert_eq!(check(&mut session), first);
+    session.did_change(app, 2, &[TextDocumentContentChangeEvent::full("fn main() {}")]).unwrap();
+    assert!(check(&mut session).is_empty());
+}

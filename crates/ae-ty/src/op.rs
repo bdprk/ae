@@ -1,8 +1,15 @@
 //! Type rules shared by name resolution and compiler lowering.
 
-use ae_syntax::Kind;
 use crate::concrete::TyKind;
 use crate::numeric::{FloatTy, IntTy};
+
+/// Scalar operators after syntax lowering. The rules below are shared by
+/// HIR diagnostics, type checking and the legacy compiler driver.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operator {
+    Plus, Minus, Star, Slash, Percent, Bang, EqEq, NotEq, Less, LessEq,
+    Greater, GreaterEq, And, Or, Amp, Pipe, Caret, Shl, Shr,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scalar {
@@ -19,7 +26,7 @@ pub fn valid_array_index(index: Option<Scalar>) -> bool {
 }
 
 /// Compound arithmetic stores its result back into the target's type.
-pub fn scalar_compound_assignment(target: Option<Scalar>, operator: &Kind) -> bool {
+pub fn scalar_compound_assignment(target: Option<Scalar>, operator: &Operator) -> bool {
     target.is_some_and(|ty| infix(operator, Some(ty), Some(ty)) == Ok(ty))
 }
 
@@ -121,40 +128,40 @@ impl OperatorError {
 
 /// The caller supplies a parsed prefix operator. An absent scalar denotes
 /// a known non-scalar type. An unresolved operand must defer before calling.
-pub fn prefix(operator: &Kind, operand: Option<Scalar>) -> Result<Scalar, OperatorError> {
+pub fn prefix(operator: &Operator, operand: Option<Scalar>) -> Result<Scalar, OperatorError> {
     use Scalar::*;
     match (operator, operand) {
-        (Kind::Minus, Some(Int(width))) => {
+        (Operator::Minus, Some(Int(width))) => {
             if width.signed() {
                 Ok(Int(width))
             } else {
                 Err(OperatorError::UnsignedNegation)
             }
         }
-        (Kind::Minus, Some(ty @ Float(_))) => Ok(ty),
-        (Kind::Minus, _) => Err(OperatorError::Negation),
-        (Kind::Bang, Some(Bool)) => Ok(Bool),
-        (Kind::Bang, _) => Err(OperatorError::LogicalNot),
+        (Operator::Minus, Some(ty @ Float(_))) => Ok(ty),
+        (Operator::Minus, _) => Err(OperatorError::Negation),
+        (Operator::Bang, Some(Bool)) => Ok(Bool),
+        (Operator::Bang, _) => Err(OperatorError::LogicalNot),
         _ => unreachable!("parsed prefix operator"),
     }
 }
 
 /// The caller handles string/view operations with their ownership effects
 /// before checking the remaining parsed infix operators here.
-pub fn infix(operator: &Kind, left: Option<Scalar>, right: Option<Scalar>) -> Result<Scalar, OperatorError> {
+pub fn infix(operator: &Operator, left: Option<Scalar>, right: Option<Scalar>) -> Result<Scalar, OperatorError> {
     use Scalar::*;
     match operator {
-        Kind::And | Kind::Or => {
+        Operator::And | Operator::Or => {
             (left == Some(Bool) && right == Some(Bool)).then_some(Bool).ok_or(
-                if *operator == Kind::And { OperatorError::LogicalAnd } else { OperatorError::LogicalOr },
+                if *operator == Operator::And { OperatorError::LogicalAnd } else { OperatorError::LogicalOr },
             )
         }
-        Kind::Pipe | Kind::Caret | Kind::Amp | Kind::Shl | Kind::Shr => match (left, right) {
+        Operator::Pipe | Operator::Caret | Operator::Amp | Operator::Shl | Operator::Shr => match (left, right) {
             (Some(Int(l)), Some(Int(r))) if l == r => Ok(Int(l)),
             (Some(Int(_)), Some(Int(_))) => Err(OperatorError::MismatchedWidth),
             _ => Err(OperatorError::Bitwise),
         },
-        Kind::EqEq | Kind::NotEq | Kind::Less | Kind::LessEq | Kind::Greater | Kind::GreaterEq => {
+        Operator::EqEq | Operator::NotEq | Operator::Less | Operator::LessEq | Operator::Greater | Operator::GreaterEq => {
             let comparable = matches!(
                 (left, right),
                 (Some(Int(l)), Some(Int(r))) if l == r
@@ -162,14 +169,14 @@ pub fn infix(operator: &Kind, left: Option<Scalar>, right: Option<Scalar>) -> Re
                 (left, right),
                 (Some(Float(l)), Some(Float(r))) if l == r
             ) || (left == Some(Char) && right == Some(Char))
-              || (left == Some(Bool) && right == Some(Bool) && matches!(operator, Kind::EqEq | Kind::NotEq));
+              || (left == Some(Bool) && right == Some(Bool) && matches!(operator, Operator::EqEq | Operator::NotEq));
             comparable.then_some(Bool).ok_or(OperatorError::Comparison)
         }
-        Kind::Plus | Kind::Minus | Kind::Star | Kind::Slash | Kind::Percent => match (left, right) {
+        Operator::Plus | Operator::Minus | Operator::Star | Operator::Slash | Operator::Percent => match (left, right) {
             (Some(Int(l)), Some(Int(r))) if l == r => Ok(Int(l)),
             (Some(Int(_)), Some(Int(_))) => Err(OperatorError::MismatchedWidth),
             (Some(Float(l)), Some(Float(r))) if l == r => {
-                if *operator == Kind::Percent {
+                if *operator == Operator::Percent {
                     Err(OperatorError::FloatRemainder)
                 } else {
                     Ok(Float(l))
@@ -193,21 +200,21 @@ mod tests {
         let u8_t = Some(Scalar::Int(IntTy::U8));
         let i64_t = Some(Scalar::Int(IntTy::I64));
 
-        assert_eq!(prefix(&Kind::Minus, i8_t), Ok(Scalar::Int(IntTy::I8)));
-        assert_eq!(prefix(&Kind::Minus, u8_t), Err(OperatorError::UnsignedNegation));
+        assert_eq!(prefix(&Operator::Minus, i8_t), Ok(Scalar::Int(IntTy::I8)));
+        assert_eq!(prefix(&Operator::Minus, u8_t), Err(OperatorError::UnsignedNegation));
 
-        assert_eq!(infix(&Kind::Plus, i8_t, i8_t), Ok(Scalar::Int(IntTy::I8)));
-        assert_eq!(infix(&Kind::Plus, u8_t, u8_t), Ok(Scalar::Int(IntTy::U8)));
-        assert_eq!(infix(&Kind::Plus, i8_t, i64_t), Err(OperatorError::MismatchedWidth));
-        assert_eq!(infix(&Kind::Plus, i8_t, u8_t), Err(OperatorError::MismatchedWidth));
+        assert_eq!(infix(&Operator::Plus, i8_t, i8_t), Ok(Scalar::Int(IntTy::I8)));
+        assert_eq!(infix(&Operator::Plus, u8_t, u8_t), Ok(Scalar::Int(IntTy::U8)));
+        assert_eq!(infix(&Operator::Plus, i8_t, i64_t), Err(OperatorError::MismatchedWidth));
+        assert_eq!(infix(&Operator::Plus, i8_t, u8_t), Err(OperatorError::MismatchedWidth));
 
-        assert_eq!(infix(&Kind::Shl, u8_t, u8_t), Ok(Scalar::Int(IntTy::U8)));
-        assert_eq!(infix(&Kind::Amp, i8_t, u8_t), Err(OperatorError::MismatchedWidth));
+        assert_eq!(infix(&Operator::Shl, u8_t, u8_t), Ok(Scalar::Int(IntTy::U8)));
+        assert_eq!(infix(&Operator::Amp, i8_t, u8_t), Err(OperatorError::MismatchedWidth));
 
-        assert_eq!(infix(&Kind::Less, i8_t, i8_t), Ok(Scalar::Bool));
-        assert_eq!(infix(&Kind::EqEq, u8_t, u8_t), Ok(Scalar::Bool));
-        assert_eq!(infix(&Kind::EqEq, i8_t, u8_t), Err(OperatorError::Comparison));
-        assert_eq!(infix(&Kind::Less, i8_t, i64_t), Err(OperatorError::Comparison));
+        assert_eq!(infix(&Operator::Less, i8_t, i8_t), Ok(Scalar::Bool));
+        assert_eq!(infix(&Operator::EqEq, u8_t, u8_t), Ok(Scalar::Bool));
+        assert_eq!(infix(&Operator::EqEq, i8_t, u8_t), Err(OperatorError::Comparison));
+        assert_eq!(infix(&Operator::Less, i8_t, i64_t), Err(OperatorError::Comparison));
 
         assert!(!valid_array_index(i8_t));
         assert!(!valid_array_index(u8_t));
@@ -225,17 +232,17 @@ mod tests {
         let u64_t = Some(Scalar::Int(IntTy::U64));
         let usize_t = Some(Scalar::Int(IntTy::Usize));
 
-        assert_eq!(prefix(&Kind::Minus, i16_t), Ok(Scalar::Int(IntTy::I16)));
-        assert_eq!(prefix(&Kind::Minus, i32_t), Ok(Scalar::Int(IntTy::I32)));
-        assert_eq!(prefix(&Kind::Minus, isize_t), Ok(Scalar::Int(IntTy::Isize)));
-        assert_eq!(prefix(&Kind::Minus, u16_t), Err(OperatorError::UnsignedNegation));
-        assert_eq!(prefix(&Kind::Minus, u32_t), Err(OperatorError::UnsignedNegation));
-        assert_eq!(prefix(&Kind::Minus, u64_t), Err(OperatorError::UnsignedNegation));
-        assert_eq!(prefix(&Kind::Minus, usize_t), Err(OperatorError::UnsignedNegation));
+        assert_eq!(prefix(&Operator::Minus, i16_t), Ok(Scalar::Int(IntTy::I16)));
+        assert_eq!(prefix(&Operator::Minus, i32_t), Ok(Scalar::Int(IntTy::I32)));
+        assert_eq!(prefix(&Operator::Minus, isize_t), Ok(Scalar::Int(IntTy::Isize)));
+        assert_eq!(prefix(&Operator::Minus, u16_t), Err(OperatorError::UnsignedNegation));
+        assert_eq!(prefix(&Operator::Minus, u32_t), Err(OperatorError::UnsignedNegation));
+        assert_eq!(prefix(&Operator::Minus, u64_t), Err(OperatorError::UnsignedNegation));
+        assert_eq!(prefix(&Operator::Minus, usize_t), Err(OperatorError::UnsignedNegation));
 
-        assert_eq!(infix(&Kind::Plus, isize_t, i64_t), Err(OperatorError::MismatchedWidth));
-        assert_eq!(infix(&Kind::Plus, usize_t, u64_t), Err(OperatorError::MismatchedWidth));
-        assert_eq!(infix(&Kind::Less, i32_t, u32_t), Err(OperatorError::Comparison));
-        assert_eq!(infix(&Kind::Shr, u64_t, u64_t), Ok(Scalar::Int(IntTy::U64)));
+        assert_eq!(infix(&Operator::Plus, isize_t, i64_t), Err(OperatorError::MismatchedWidth));
+        assert_eq!(infix(&Operator::Plus, usize_t, u64_t), Err(OperatorError::MismatchedWidth));
+        assert_eq!(infix(&Operator::Less, i32_t, u32_t), Err(OperatorError::Comparison));
+        assert_eq!(infix(&Operator::Shr, u64_t, u64_t), Ok(Scalar::Int(IntTy::U64)));
     }
 }

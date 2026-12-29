@@ -5,7 +5,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_scalar_range(
         &mut self,
         statement: &ae_syntax::statement::Statement,
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
         statements: &mut Vec<Statement>,
     ) -> Result<(), ae_span::Diagnostic> {
         let ae_syntax::statement::StatementKind::ForRange { binding, binding_range, start, end, body } = &statement.kind else {
@@ -54,7 +54,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_scalar_for_in(
         &mut self,
         statement: &ae_syntax::statement::Statement,
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
         result: &mut Vec<Statement>,
     ) -> Result<(), ae_span::Diagnostic> {
         let ae_syntax::statement::StatementKind::ForIn { binding, binding_range, iterable, body } = &statement.kind else {
@@ -438,7 +438,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_scalar_loop_body(
         &mut self,
         body: &[ae_syntax::statement::Statement],
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
         label: Option<usize>,
     ) -> Result<Vec<Statement>, ae_span::Diagnostic> {
         self.guards.loop_depth += 1;
@@ -455,7 +455,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_scalar_range_bound(
         &mut self,
         expression: &ae_syntax::expression::Expression,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Expr, ae_span::Diagnostic> {
         let (value, ty) = self.lower_scalar_body_expression(expression, slots)?;
         self.seek_scalar_offset(expression.range.end);
@@ -468,7 +468,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_scalar_condition(
         &mut self,
         condition: &ae_syntax::expression::Expression,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Expr, ae_span::Diagnostic> {
         let (value, ty) = self.lower_scalar_body_expression(condition, slots)?;
         self.seek_scalar_offset(condition.range.end);

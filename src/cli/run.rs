@@ -118,27 +118,31 @@ pub(super) fn run_source_with_target(
     if cmd == "emit-resolve" {
         // The resolution dump is its own pipeline stage over the shared
         // grammar (ADR-0224 R3b): it never touches the frontend or its
-        // cache, so a fresh pass is the only honest source. Single-file
-        // resolution for now — `use` headers are listed, not followed.
+        // cache, so the dump always uses a fresh pass.
         // `use` headers are followed (transitively, cycle-guarded): the
         // imports' `pub` items become visible, so a program's names resolve
         // the way the compiler sees them.
-        let (module, resolution) = ae_resolve::load_and_resolve(input).map_err(|e| format!("{}: {e}", input.display()))?;
-        print!("{}", ae_resolve::dump(&module, &resolution));
+        let (module, resolution) = ae_hir::resolver::load_and_resolve_with_imports(input, imports).map_err(|e| format!("{}: {e}", input.display()))?;
+        print!("{}", ae_hir::resolver::dump(&module, &resolution));
         return Ok(0);
     }
     if cmd == "emit-types" {
         // The type facts are the resolver's own stage output (P1.2): a
         // deterministic dump of signatures, spellings, local shapes and
         // checked scalar results, pinned by tests/types snapshots.
-        let (module, resolution) = ae_resolve::load_and_resolve(input).map_err(|e| format!("{}: {e}", input.display()))?;
-        print!("{}", ae_resolve::dump_types::dump(&module, &resolution));
+        let (module, resolution) = ae_hir::resolver::load_and_resolve_with_imports(input, imports).map_err(|e| format!("{}: {e}", input.display()))?;
+        print!("{}", ae_hir::resolver::dump_types::dump(&module, &resolution));
+        return Ok(0);
+    }
+    if cmd == "emit-thir" {
+        let dump = ae_compiler::format_thir_path_with_imports(input, imports)?;
+        print!("{dump}");
         return Ok(0);
     }
     if cmd == "emit-hir" {
         // The HIR view is built from the shared syntax tree plus the
         // resolver's def ids and parsed closure bodies (P1.3 slice 1).
-        let (module, resolution) = ae_resolve::load_and_resolve(input).map_err(|e| format!("{}: {e}", input.display()))?;
+        let (module, resolution) = ae_hir::resolver::load_and_resolve_with_imports(input, imports).map_err(|e| format!("{}: {e}", input.display()))?;
         let hir = ae_hir::build(&module, Some(&resolution));
         print!("{}", ae_hir::dump::dump(&hir));
         return Ok(0);
@@ -183,7 +187,7 @@ pub(super) fn run_source_with_target(
         return Ok(0);
     }
     if cmd == "check" {
-        frontend::check_path_with_imports(input, imports)?;
+        frontend_cache::check(input, imports, import_key, timings_enabled())?;
         if timings_enabled() {
             eprintln!("ae timing: frontend_ms={:.3}", started.elapsed().as_secs_f64() * 1000.0);
         }
@@ -216,9 +220,8 @@ pub(super) fn run_source_with_target(
         return Ok(0);
     }
     // `build` and `run` only need the C; if no source byte moved since the
-    // previous build, the frontend work is skipped entirely. `emit-c` and
-    // `check` always run the frontend, because their output *is* the
-    // frontend's answer.
+    // previous build, the frontend work is skipped entirely. Plain checks
+    // have their own cache above, while `emit-c` always runs the frontend.
     let cacheable = matches!(cmd, "build" | "run");
     let backend_name = match (backend, artifact) {
         (Backend::Pure, ArtifactKind::Shared) => "pure-shared",

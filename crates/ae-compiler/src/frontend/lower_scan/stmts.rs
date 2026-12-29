@@ -5,8 +5,8 @@ use crate::frontend::route_marks::*;
 impl<'a> Parser<'a> {
     pub(super) fn scan_statements(
         &self,
-        module: &ae_resolve::module::Module,
-        resolution: &ae_resolve::Resolution,
+        module: &ae_hir::resolver::module::Module,
+        resolution: &ae_hir::resolver::Resolution,
         expressions: &mut ResolvedExpressions,
     ) {
             let closure_statements = resolution.functions.iter()
@@ -508,7 +508,7 @@ impl<'a> Parser<'a> {
                                     .and_then(|root| expressions.scalar_writes.get(&root.range.start).copied());
                                 let mutable_base = root_def.is_some_and(|def| {
                                     resolution.defs.get(def.0 as usize).is_some_and(|entry| matches!(entry.inferred,
-                                        Some(ae_resolve::TypeSpelling::Borrow { mutable: true, .. })))
+                                        Some(ae_hir::resolver::TypeSpelling::Borrow { mutable: true, .. })))
                                 });
                                 // An owned struct local is a writable receiver too
                                 // (`plot.w = 40;`): its binding names a struct

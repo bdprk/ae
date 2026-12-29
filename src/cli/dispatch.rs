@@ -19,7 +19,7 @@ use super::{
     bench_command, ArtifactKind, Backend, Failure, Profile, RunRequest,
 };
 
-pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-wat|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir|emit-ast> [source.ae|project]
+pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-wat|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir|emit-thir|emit-ast> [source.ae|project]
        ae check --json [source.ae|project]
        ae check --render [source.ae|project]
        ae fmt [--check] <source.ae|directory>
@@ -36,6 +36,7 @@ pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mi
        ae fix <--migrate|--edition 2027> <file.ae|project>
        ae bindgen <header.h> [-o <out.ae>]
        ae deps [source.ae|project]
+       ae audit [project] [--offline] [--dev]
        ae new <directory>
        ae init [directory]
        ae doc [--test] [source.ae|project]
@@ -154,7 +155,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         println!("{USAGE}");
         return Ok(0);
     }
-    const COMMANDS: [&str; 37] = [
+    const COMMANDS: [&str; 39] = [
         "check",
         "emit-c",
         "emit-pure-c",
@@ -166,6 +167,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         "emit-resolve",
         "emit-types",
         "emit-hir",
+        "emit-thir",
         "emit-ast",
         "emit-tokens",
         "run",
@@ -182,6 +184,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         "init",
         "update",
         "deps",
+        "audit",
         "version",
         "doc",
         "explain",
@@ -197,9 +200,9 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         return Err(Failure::usage(format!("unknown command: {cmd}\n{USAGE}")));
     }
     let mut args = args;
-    let offline = matches!(cmd.as_str(), "check" | "build" | "run" | "test")
+    let offline = matches!(cmd.as_str(), "check" | "build" | "run" | "test" | "audit")
         && args.iter().any(|arg| arg.to_str() == Some("--offline"));
-    if matches!(cmd.as_str(), "check" | "build" | "run" | "test") {
+    if matches!(cmd.as_str(), "check" | "build" | "run" | "test" | "audit") {
         args.retain(|arg| arg.to_str() != Some("--offline"));
     }
     let entry_options = package::EntryOptions { offline, dev: false };
@@ -232,6 +235,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         "fmt" => return cmd_fmt(&args),
         "test" => return cmd_test(&args, entry_options.offline),
         "update" => return cmd_update(&args),
+        "audit" => return super::pkg::cmd_audit(&args, offline),
         "deps" => return cmd_deps(&args),
         "release" => return cmd_release(&args),
         "fix" => return cmd_fix(&args),
@@ -303,7 +307,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     let first = args.get(1).and_then(|arg| arg.to_str());
     let implicit_project = match cmd.as_str() {
         "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-wat" | "emit-tree"
-        | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast"
+        | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-thir" | "emit-ast"
         | "emit-tokens" => args.len() == 1,
         "run" => {
             args.len() == 1
@@ -369,7 +373,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     };
     let output = match cmd.as_str() {
         "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-wat" | "emit-tree"
-        | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast"
+        | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-thir" | "emit-ast"
         | "emit-tokens" | "run"
             if args.len() == 2 =>
         {
@@ -389,7 +393,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
             Some(PathBuf::from(&args[3]))
         }
         "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-wat" | "emit-tree"
-        | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast"
+        | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-thir" | "emit-ast"
         | "emit-tokens" | "run" | "build" => return Err(Failure::usage(USAGE)),
         _ => return Err(Failure::usage(format!("unknown command: {cmd}\n{USAGE}"))),
     };

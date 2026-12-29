@@ -173,11 +173,16 @@ pub(crate) fn cache_command(subcommand: Option<&OsString>, file: Option<&OsStrin
             }
             let mut frontend_count = 0usize;
             let mut frontend_bytes = 0u64;
+            let mut check_count = 0usize;
+            let mut check_bytes = 0u64;
             if let Ok(read) = fs::read_dir(&frontend_entries) {
                 for entry in read.flatten() {
                     if let Ok(meta) = fs::metadata(entry.path().join("program.c")) {
                         frontend_count += 1;
                         frontend_bytes += meta.len();
+                    } else if let Ok(meta) = fs::metadata(entry.path().join("check")) {
+                        check_count += 1;
+                        check_bytes += meta.len();
                     }
                 }
             }
@@ -185,6 +190,8 @@ pub(crate) fn cache_command(subcommand: Option<&OsString>, file: Option<&OsStrin
             println!("bytes: {bytes}");
             println!("frontend entries: {frontend_count}");
             println!("frontend bytes: {frontend_bytes}");
+            println!("check entries: {check_count}");
+            println!("check bytes: {check_bytes}");
             println!("limit: {}", cache_limit().map(|n| n.to_string()).unwrap_or_else(|| "none".into()));
             println!("dir: {}", entries.display());
             Ok(0)
@@ -215,23 +222,13 @@ pub(crate) fn cache_command(subcommand: Option<&OsString>, file: Option<&OsStrin
         // without changing what `build` caches).
         Some("query") => {
             let Some(file) = file else {
-                return Err(format!("usage: ae cache query <file.ae>\n{USAGE}"));
+                return Err(format!("usage: ae cache query <file.ae|project>\n{USAGE}"));
             };
-            let path = Path::new(file);
-            let text = fs::read_to_string(path)
-                .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-            let mut db = ae_query::QueryDb::new();
-            let entry = ae_query::FileId(0);
-            db.set_source(entry, path.display().to_string(), text);
-            let first = db.parse_file(entry).map_err(|error| error.to_string())?;
-            let base = path.parent().unwrap_or_else(|| Path::new("."));
-            for (index, import) in first.imports.iter().enumerate() {
-                let resolved = base.join(import);
-                let Ok(imported_text) = fs::read_to_string(&resolved) else { continue };
-                let imported = ae_query::FileId((index + 1) as u32);
-                db.set_source(imported, resolved.display().to_string(), imported_text);
-                db.register_import(entry, imported);
-            }
+            let package = crate::package::entry_path_with(
+                Path::new(file),
+                crate::package::EntryOptions { offline: true, dev: false },
+            )?;
+            let (mut db, entry) = ae_compiler::frontend::query_inputs(&package.path, &package.imports)?;
             let parsed = db.parse_file(entry).map_err(|error| error.to_string())?;
             let checked = db.check_file(entry).map_err(|error| error.to_string())?;
             let interface = db.public_interface_fingerprint(entry).map_err(|error| error.to_string())?;

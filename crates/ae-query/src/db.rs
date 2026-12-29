@@ -34,7 +34,6 @@ pub struct QueryDb {
     pub(crate) sources: BTreeMap<FileId, SourceEntry>,
     pub(crate) path_to_file: BTreeMap<String, FileId>,
     pub(crate) explicit_imports: BTreeMap<FileId, Vec<FileId>>,
-    pub(crate) imports_changed_at: BTreeMap<FileId, Revision>,
     pub(crate) parse_cache: BTreeMap<FileId, MemoEntry<ParseSummary>>,
     pub(crate) interface_cache: BTreeMap<FileId, MemoEntry<Fingerprint>>,
     pub(crate) check_cache: BTreeMap<FileId, MemoEntry<CheckSummary>>,
@@ -60,7 +59,6 @@ impl QueryDb {
             sources: BTreeMap::new(),
             path_to_file: BTreeMap::new(),
             explicit_imports: BTreeMap::new(),
-            imports_changed_at: BTreeMap::new(),
             parse_cache: BTreeMap::new(),
             interface_cache: BTreeMap::new(),
             check_cache: BTreeMap::new(),
@@ -113,7 +111,7 @@ impl QueryDb {
             if existing.fingerprint == fingerprint && existing.path == path && existing.text == text {
                 return;
             }
-            if existing.path != path {
+            if existing.path != path && self.path_to_file.get(&existing.path) == Some(&file) {
                 self.path_to_file.remove(&existing.path);
             }
         }
@@ -127,6 +125,25 @@ impl QueryDb {
         );
     }
 
+    /// Retire a source and its explicit edges. Dependents re-resolve their
+    /// import sets on the next query, even when their own text did not change.
+    pub fn remove_source(&mut self, file: FileId) -> bool {
+        let Some(source) = self.sources.remove(&file) else { return false };
+        if self.path_to_file.get(&source.path) == Some(&file) {
+            self.path_to_file.remove(&source.path);
+        }
+        self.explicit_imports.remove(&file);
+        for imports in self.explicit_imports.values_mut() {
+            imports.retain(|&id| id != file);
+        }
+        self.parse_cache.remove(&file);
+        self.interface_cache.remove(&file);
+        self.check_cache.remove(&file);
+        self.function_cache.remove(&file);
+        self.revision.0 += 1;
+        true
+    }
+
     /// Register a directed import edge from `importer` to `imported`.
     pub fn register_import(&mut self, importer: FileId, imported: FileId) {
         let entry = self.explicit_imports.entry(importer).or_default();
@@ -134,7 +151,6 @@ impl QueryDb {
             entry.push(imported);
             entry.sort_unstable();
             self.revision.0 += 1;
-            self.imports_changed_at.insert(importer, self.revision);
         }
     }
 

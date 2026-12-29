@@ -29,11 +29,17 @@ pub(crate) fn eval_frame(
             if *steps > step_limit {
                 return Err(MirEvalError::StepLimitExceeded { limit: step_limit });
             }
-            if let crate::ir::StatementKind::Drop(place) = &stmt.kind {
-                hooks.drop(current_bb, place, &mut slots, steps)?;
+            let result = if let crate::ir::StatementKind::Drop(place) = &stmt.kind {
+                hooks.drop(current_bb, place, &mut slots, steps)
             } else {
-                exec_statement(current_bb, &stmt.kind, &mut slots)?;
-            }
+                exec_statement(current_bb, &stmt.kind, &mut slots)
+            };
+            // The terminator can point to a later call in the same block.
+            // Preserve the failing operation's own location when available.
+            result.map_err(|err| match &stmt.span {
+                Some(span) if span.line != 0 => err.at_operation(span.line, span.column),
+                _ => err,
+            })?;
         }
 
         *steps += 1;

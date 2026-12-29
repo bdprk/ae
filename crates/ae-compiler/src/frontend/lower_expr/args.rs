@@ -7,9 +7,153 @@ impl<'a> Parser<'a> {
         callee_name: &str,
         arguments: &[ae_syntax::expression::Expression],
         params: &[Type],
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Vec<Argument>, ae_span::Diagnostic> {
         self.lower_value_arguments_with(callee_name, arguments, params, slots, Vec::new())
+    }
+
+    fn lower_slice_argument(
+        &mut self,
+        argument: &ae_syntax::expression::Expression,
+        expected: Type,
+        args: &mut Vec<Argument>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
+    ) -> Result<bool, ae_span::Diagnostic> {
+        use ae_syntax::expression::ExpressionKind;
+        // A `&mut [T]` argument (ADR-0236 rung 4) borrows a whole vector
+        // binding exclusively: the owner must be mutable, no other borrow
+        // may be live in the statement, and the callee writes through the
+        // fat pointer.
+        if let Type::SliceMut(wanted) = expected {
+            let wanted_elem = self.tables.ctx.slice_elem(wanted);
+            let ExpressionKind::BorrowArgument { name: borrowed, mutable, name_range, fields, index } = &argument.kind else {
+                self.seek_scalar_offset(argument.range.end);
+                return Err(self.fail("a mutable slice argument is written '&mut name'"));
+            };
+            if !*mutable {
+                self.seek_scalar_offset(name_range.start);
+                return Err(self.fail("this parameter borrows mutably; write the argument as '&mut name'"));
+            }
+            if !fields.is_empty() {
+                self.seek_scalar_offset(argument.range.start);
+                return Err(self.fail("a mutable slice argument borrows a whole vector; field slices are not supported yet"));
+            }
+            // `&mut name[start..end]` windows the exclusive borrow; a single
+            // element is not a slice.
+            let range_bounds = index.as_ref().and_then(|index| ae_syntax::expression::split_range_argument(&self.cursor.tokens, index));
+            if index.is_some() && range_bounds.is_none() {
+                self.seek_scalar_offset(argument.range.start);
+                return Err(self.fail("a single element is not a mutable slice; write '&mut name[start..end]'"));
+            }
+            let &(slot, binding_mutable, actual) = self.bindings.names.get(borrowed).ok_or_else(|| {
+                self.fail(&format!("unknown variable '{borrowed}'")).with_code("E0101")
+            })?;
+            // Forwarding a mutable slice deeper would need a cross-frame
+            // owner model; reject it before the mutability check so the
+            // diagnostic names the real limitation.
+            if matches!(actual, Type::SliceMut(_) | Type::Slice(_)) {
+                self.seek_scalar_offset(argument.range.start);
+                return Err(self.fail("forwarding a mutable slice is not supported yet"));
+            }
+            if !binding_mutable {
+                return Err(self.immutable_binding_error(self.fail(&format!("cannot borrow '{borrowed}' mutably: it was declared without 'var'")).with_code("E0103"), slot));
+            }
+            let matches_element = match actual {
+                Type::Vector(id) => self.tables.ctx.vector_elem(id) == wanted_elem,
+                _ => false,
+            };
+            if !matches_element {
+                return Err(self.fail(&format!("argument must be {}, found {}", self.type_spelling(expected), self.type_spelling(actual))));
+            }
+            self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
+            if let Some((start_range, end_range)) = range_bounds {
+                if start_range.is_empty() || end_range.is_empty() {
+                    self.seek_scalar_offset(argument.range.start);
+                    return Err(self.fail("a slice range needs both bounds; write 'start..end'"));
+                }
+                let start = self.lower_slice_bound(start_range, slots)?;
+                let end = self.lower_slice_bound(end_range, slots)?;
+                self.seek_scalar_offset(argument.range.start);
+                let (line, column) = self.position();
+                args.push(Argument::Value(Expr::SliceRange(slot, actual, wanted_elem, Box::new(start), Box::new(end), line, column, true)));
+                return Ok(true);
+            }
+            self.seek_scalar_offset(argument.range.start);
+            let (line, column) = self.position();
+            args.push(Argument::Value(Expr::SliceOf(slot, actual, wanted_elem, line, column, true)));
+            return Ok(true);
+        }
+        // A `&[T]` argument builds the fat pointer from a whole vector or
+        // array binding, forwards a slice parameter, or names a sub-range
+        // of any of the three (`&v[a..b]`, ADR-0236 rungs 1-3).
+        if let Type::Slice(wanted) = expected {
+            let wanted_elem = self.tables.ctx.slice_elem(wanted);
+            if let ExpressionKind::Atom(Kind::Ident(name)) = &argument.kind
+                && let Some(&(slot, _, actual @ Type::Slice(_))) = self.bindings.names.get(name)
+            {
+                if let Type::Slice(found) = actual && self.tables.ctx.slice_elem(found) != wanted_elem {
+                    return Err(self.fail(&format!("argument must be {}, found {}", self.type_spelling(expected), self.type_spelling(actual))));
+                }
+                self.seek_scalar_offset(argument.range.start);
+                let (line, column) = self.position();
+                args.push(Argument::Value(Expr::SliceOf(slot, actual, wanted_elem, line, column, false)));
+                return Ok(true);
+            }
+            let ExpressionKind::BorrowArgument { name: borrowed, mutable, name_range: _, fields, index } = &argument.kind else {
+                self.seek_scalar_offset(argument.range.end);
+                return Err(self.fail("a slice argument borrows a whole vector or array: write '&name'"));
+            };
+            if !fields.is_empty() {
+                self.seek_scalar_offset(argument.range.start);
+                return Err(self.fail("a slice argument borrows a whole vector or array; field slices are not supported yet"));
+            }
+            if *mutable {
+                self.seek_scalar_offset(argument.range.start);
+                return Err(self.fail("this parameter borrows read-only; write the argument as '&name'"));
+            }
+            // `&name[start..end]` is a sub-slice; a single `&name[index]`
+            // borrows one element and is not a slice source.
+            let range_bounds = index.as_ref().and_then(|index| ae_syntax::expression::split_range_argument(&self.cursor.tokens, index));
+            if index.is_some() && range_bounds.is_none() {
+                self.seek_scalar_offset(argument.range.start);
+                return Err(self.fail("a slice argument borrows a whole vector or array; element slices are not supported yet"));
+            }
+            let &(slot, _, actual) = self.bindings.names.get(borrowed).ok_or_else(|| {
+                self.fail(&format!("unknown variable '{borrowed}'")).with_code("E0101")
+            })?;
+            let matches_element = match actual {
+                Type::Vector(id) | Type::VectorRef(id) => self.tables.ctx.vector_elem(id) == wanted_elem,
+                Type::ArrayOf(id, _) => self.tables.ctx.array_elem(id) == wanted_elem,
+                Type::Slice(id) => self.tables.ctx.slice_elem(id) == wanted_elem,
+                _ => false,
+            };
+            if !matches_element {
+                return Err(self.fail(&format!("argument must be {}, found {}", self.type_spelling(expected), self.type_spelling(actual))));
+            }
+            if let Some((start_range, end_range)) = range_bounds {
+                if start_range.is_empty() || end_range.is_empty() {
+                    self.seek_scalar_offset(argument.range.start);
+                    return Err(self.fail("a slice range needs both bounds; write 'start..end'"));
+                }
+                let start = self.lower_slice_bound(start_range, slots)?;
+                let end = self.lower_slice_bound(end_range, slots)?;
+                if matches!(actual, Type::Vector(_) | Type::VectorRef(_)) && !self.is_borrowed(slot) {
+                    self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
+                }
+                self.seek_scalar_offset(argument.range.start);
+                let (line, column) = self.position();
+                args.push(Argument::Value(Expr::SliceRange(slot, actual, wanted_elem, Box::new(start), Box::new(end), line, column, false)));
+                return Ok(true);
+            }
+            if matches!(actual, Type::Vector(_) | Type::VectorRef(_)) && !self.is_borrowed(slot) {
+                self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
+            }
+            self.seek_scalar_offset(argument.range.start);
+            let (line, column) = self.position();
+            args.push(Argument::Value(Expr::SliceOf(slot, actual, wanted_elem, line, column, false)));
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     pub(super) fn lower_value_arguments_with(
@@ -17,12 +161,32 @@ impl<'a> Parser<'a> {
         callee_name: &str,
         arguments: &[ae_syntax::expression::Expression],
         params: &[Type],
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
         mut prelowered: Vec<Option<(Expr, Type)>>,
     ) -> Result<Vec<Argument>, ae_span::Diagnostic> {
-        use ae_syntax::expression::ExpressionKind;
         let mut args = Vec::with_capacity(arguments.len());
-        for (index, argument) in arguments.iter().enumerate() {
+        while let Some(index) = self.advance_arguments(
+            callee_name, arguments, params, slots, &mut prelowered, &mut args,
+        )? {
+            let value = self.lower_scalar_body_expression(&arguments[index], slots)?;
+            args.push(self.finish_argument(callee_name, index, &arguments[index], params[index], value)?);
+        }
+        Ok(args)
+    }
+
+    // Stop at the first expression that needs evaluation. The caller may
+    // suspend this call until a nested call has produced its argument.
+    pub(super) fn advance_arguments(
+        &mut self,
+        callee_name: &str,
+        arguments: &[ae_syntax::expression::Expression],
+        params: &[Type],
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
+        prelowered: &mut [Option<(Expr, Type)>],
+        args: &mut Vec<Argument>,
+    ) -> Result<Option<usize>, ae_span::Diagnostic> {
+        use ae_syntax::expression::ExpressionKind;
+        for (index, argument) in arguments.iter().enumerate().skip(args.len()) {
             self.seek_scalar_offset(argument.range.start);
             if index >= 64 {
                 return Err(self.fail("function argument limit exceeded (64)"));
@@ -71,137 +235,7 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(argument.range.start);
                 return Err(self.fail("a borrow expression must be cast to a pointer"));
             }
-            // A `&mut [T]` argument (ADR-0236 rung 4) borrows a whole vector
-            // binding exclusively: the owner must be mutable, no other borrow
-            // may be live in the statement, and the callee writes through the
-            // fat pointer.
-            if let Type::SliceMut(wanted) = expected {
-                let wanted_elem = self.tables.ctx.slice_elem(wanted);
-                let ExpressionKind::BorrowArgument { name: borrowed, mutable, name_range, fields, index } = &argument.kind else {
-                    self.seek_scalar_offset(argument.range.end);
-                    return Err(self.fail("a mutable slice argument is written '&mut name'"));
-                };
-                if !*mutable {
-                    self.seek_scalar_offset(name_range.start);
-                    return Err(self.fail("this parameter borrows mutably; write the argument as '&mut name'"));
-                }
-                if !fields.is_empty() {
-                    self.seek_scalar_offset(argument.range.start);
-                    return Err(self.fail("a mutable slice argument borrows a whole vector; field slices are not supported yet"));
-                }
-                // `&mut name[start..end]` windows the exclusive borrow; a single
-                // element is not a slice.
-                let range_bounds = index.as_ref().and_then(|index| ae_syntax::expression::split_range_argument(&self.cursor.tokens, index));
-                if index.is_some() && range_bounds.is_none() {
-                    self.seek_scalar_offset(argument.range.start);
-                    return Err(self.fail("a single element is not a mutable slice; write '&mut name[start..end]'"));
-                }
-                let &(slot, binding_mutable, actual) = self.bindings.names.get(borrowed).ok_or_else(|| {
-                    self.fail(&format!("unknown variable '{borrowed}'")).with_code("E0101")
-                })?;
-                // Forwarding a mutable slice deeper would need a cross-frame
-                // owner model; reject it before the mutability check so the
-                // diagnostic names the real limitation.
-                if matches!(actual, Type::SliceMut(_) | Type::Slice(_)) {
-                    self.seek_scalar_offset(argument.range.start);
-                    return Err(self.fail("forwarding a mutable slice is not supported yet"));
-                }
-                if !binding_mutable {
-                    return Err(self.immutable_binding_error(self.fail(&format!("cannot borrow '{borrowed}' mutably: it was declared without 'var'")).with_code("E0103"), slot));
-                }
-                let matches_element = match actual {
-                    Type::Vector(id) => self.tables.ctx.vector_elem(id) == wanted_elem,
-                    _ => false,
-                };
-                if !matches_element {
-                    return Err(self.fail(&format!("argument must be {}, found {}", self.type_spelling(expected), self.type_spelling(actual))));
-                }
-                self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
-                if let Some((start_range, end_range)) = range_bounds {
-                    if start_range.is_empty() || end_range.is_empty() {
-                        self.seek_scalar_offset(argument.range.start);
-                        return Err(self.fail("a slice range needs both bounds; write 'start..end'"));
-                    }
-                    let start = self.lower_slice_bound(start_range, slots)?;
-                    let end = self.lower_slice_bound(end_range, slots)?;
-                    self.seek_scalar_offset(argument.range.start);
-                    let (line, column) = self.position();
-                    args.push(Argument::Value(Expr::SliceRange(slot, actual, wanted_elem, Box::new(start), Box::new(end), line, column, true)));
-                    continue;
-                }
-                self.seek_scalar_offset(argument.range.start);
-                let (line, column) = self.position();
-                args.push(Argument::Value(Expr::SliceOf(slot, actual, wanted_elem, line, column, true)));
-                continue;
-            }
-            // A `&[T]` argument builds the fat pointer from a whole vector or
-            // array binding, forwards a slice parameter, or names a sub-range
-            // of any of the three (`&v[a..b]`, ADR-0236 rungs 1-3).
-            if let Type::Slice(wanted) = expected {
-                let wanted_elem = self.tables.ctx.slice_elem(wanted);
-                if let ExpressionKind::Atom(Kind::Ident(name)) = &argument.kind
-                    && let Some(&(slot, _, actual @ Type::Slice(_))) = self.bindings.names.get(name)
-                {
-                    if let Type::Slice(found) = actual && self.tables.ctx.slice_elem(found) != wanted_elem {
-                        return Err(self.fail(&format!("argument must be {}, found {}", self.type_spelling(expected), self.type_spelling(actual))));
-                    }
-                    self.seek_scalar_offset(argument.range.start);
-                    let (line, column) = self.position();
-                    args.push(Argument::Value(Expr::SliceOf(slot, actual, wanted_elem, line, column, false)));
-                    continue;
-                }
-                let ExpressionKind::BorrowArgument { name: borrowed, mutable, name_range: _, fields, index } = &argument.kind else {
-                    self.seek_scalar_offset(argument.range.end);
-                    return Err(self.fail("a slice argument borrows a whole vector or array: write '&name'"));
-                };
-                if !fields.is_empty() {
-                    self.seek_scalar_offset(argument.range.start);
-                    return Err(self.fail("a slice argument borrows a whole vector or array; field slices are not supported yet"));
-                }
-                if *mutable {
-                    self.seek_scalar_offset(argument.range.start);
-                    return Err(self.fail("this parameter borrows read-only; write the argument as '&name'"));
-                }
-                // `&name[start..end]` is a sub-slice; a single `&name[index]`
-                // borrows one element and is not a slice source.
-                let range_bounds = index.as_ref().and_then(|index| ae_syntax::expression::split_range_argument(&self.cursor.tokens, index));
-                if index.is_some() && range_bounds.is_none() {
-                    self.seek_scalar_offset(argument.range.start);
-                    return Err(self.fail("a slice argument borrows a whole vector or array; element slices are not supported yet"));
-                }
-                let &(slot, _, actual) = self.bindings.names.get(borrowed).ok_or_else(|| {
-                    self.fail(&format!("unknown variable '{borrowed}'")).with_code("E0101")
-                })?;
-                let matches_element = match actual {
-                    Type::Vector(id) | Type::VectorRef(id) => self.tables.ctx.vector_elem(id) == wanted_elem,
-                    Type::ArrayOf(id, _) => self.tables.ctx.array_elem(id) == wanted_elem,
-                    Type::Slice(id) => self.tables.ctx.slice_elem(id) == wanted_elem,
-                    _ => false,
-                };
-                if !matches_element {
-                    return Err(self.fail(&format!("argument must be {}, found {}", self.type_spelling(expected), self.type_spelling(actual))));
-                }
-                if let Some((start_range, end_range)) = range_bounds {
-                    if start_range.is_empty() || end_range.is_empty() {
-                        self.seek_scalar_offset(argument.range.start);
-                        return Err(self.fail("a slice range needs both bounds; write 'start..end'"));
-                    }
-                    let start = self.lower_slice_bound(start_range, slots)?;
-                    let end = self.lower_slice_bound(end_range, slots)?;
-                    if matches!(actual, Type::Vector(_) | Type::VectorRef(_)) && !self.is_borrowed(slot) {
-                        self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
-                    }
-                    self.seek_scalar_offset(argument.range.start);
-                    let (line, column) = self.position();
-                    args.push(Argument::Value(Expr::SliceRange(slot, actual, wanted_elem, Box::new(start), Box::new(end), line, column, false)));
-                    continue;
-                }
-                if matches!(actual, Type::Vector(_) | Type::VectorRef(_)) && !self.is_borrowed(slot) {
-                    self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
-                }
-                self.seek_scalar_offset(argument.range.start);
-                let (line, column) = self.position();
-                args.push(Argument::Value(Expr::SliceOf(slot, actual, wanted_elem, line, column, false)));
+            if self.lower_slice_argument(argument, expected, args, slots)? {
                 continue;
             }
             // A container or struct borrow takes the binding's
@@ -209,7 +243,7 @@ impl<'a> Parser<'a> {
             // messages and statement-scoped borrow registers the typed
             // route uses.
             if matches!(expected, Type::VectorRef(_) | Type::ArrayOf(..) | Type::StructRef(_) | Type::StructMut(_) | Type::MapRef(_)) {
-                self.lower_borrowed_argument(argument, expected, &mut args, slots)?;
+                self.lower_borrowed_argument(argument, expected, args, slots)?;
                 continue;
             }
             let (value, actual) = match prelowered.get_mut(index).and_then(Option::take) {
@@ -222,40 +256,48 @@ impl<'a> Parser<'a> {
                     } else {
                         None
                     };
-                    match annotated {
-                        Some(pair) => pair,
-                        None => self.lower_scalar_body_expression(argument, slots)?,
-                    }
+                    let Some(pair) = annotated else { return Ok(Some(index)) };
+                    pair
                 }
             };
-            // A `&string` parameter is a read-only view: the argument
-            // lowers as `Argument::View` and nothing moves (the typed
-            // route's `typed_call_argument` for a `StrView`).
-            if matches!(expected, Type::StrView) {
-                if !matches!(actual, Type::String | Type::StrView) {
-                    self.seek_scalar_offset(argument.range.end);
-                    return Err(self.fail(&format!("argument must be a string or string view, found {}", actual.name(self.tables.ctx))));
-                }
-                args.push(Argument::View(value));
-                continue;
-            }
-            if let (Some(atom), Expr::Variable(..)) = (receiver_value(argument), &value) {
-                self.seek_scalar_offset(atom.range.end);
-            }
-            self.check_value_argument_type(callee_name, index, expected, actual, Some(&argument.range))?;
-            // An owned aggregate passed by value moves: later uses
-            // are rejected (E0102), and the drops pass trims the
-            // Frees lists for this slot.
-            if self.is_owned(actual)
-                && let Expr::Variable(slot, ..) = &value {
-                    self.legacy_borrow.moved.insert(*slot);
-                }
-            args.push(Argument::Value(value));
+            args.push(self.finish_argument(callee_name, index, argument, expected, (value, actual))?);
         }
         if args.len() != params.len() {
             return Err(self.fail(&format!("function '{callee_name}' expects {} arguments, got {}", params.len(), args.len())));
         }
-        Ok(args)
+        Ok(None)
+    }
+
+    pub(super) fn finish_argument(
+        &mut self,
+        callee_name: &str,
+        index: usize,
+        argument: &ae_syntax::expression::Expression,
+        expected: Type,
+        (value, actual): (Expr, Type),
+    ) -> Result<Argument, ae_span::Diagnostic> {
+        // A `&string` parameter is a read-only view: the argument
+        // lowers as `Argument::View` and nothing moves (the typed
+        // route's `typed_call_argument` for a `StrView`).
+        if matches!(expected, Type::StrView) {
+            if !matches!(actual, Type::String | Type::StrView) {
+                self.seek_scalar_offset(argument.range.end);
+                return Err(self.fail(&format!("argument must be a string or string view, found {}", actual.name(self.tables.ctx))));
+            }
+            return Ok(Argument::View(value));
+        }
+        if let (Some(atom), Expr::Variable(..)) = (receiver_value(argument), &value) {
+            self.seek_scalar_offset(atom.range.end);
+        }
+        self.check_value_argument_type(callee_name, index, expected, actual, Some(&argument.range))?;
+        // An owned aggregate passed by value moves: later uses
+        // are rejected (E0102), and the drops pass trims the
+        // Frees lists for this slot.
+        if self.is_owned(actual)
+            && let Expr::Variable(slot, ..) = &value {
+                self.legacy_borrow.moved.insert(*slot);
+            }
+        Ok(Argument::Value(value))
     }
 
     /// `tokenize(text, sep)` from the shared nodes. Only the shapes the
@@ -268,7 +310,7 @@ impl<'a> Parser<'a> {
         argument: &ae_syntax::expression::Expression,
         expected: Type,
         args: &mut Vec<Argument>,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(), ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
             // A binding already spelled as a borrow (`&vec`/`&Struct`, a

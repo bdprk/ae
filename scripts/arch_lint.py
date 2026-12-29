@@ -35,22 +35,21 @@ MAX_MAIN_RS_LINES = 100
 ALLOWED_CRATE_DEPS: Dict[str, Set[str]] = {
     "ae-span": set(),
     "ae-syntax": {"ae-span"},
-    "ae-ty": {"ae-span", "ae-syntax"},
+    "ae-ty": {"ae-span"},
     "ae-query": {"ae-span", "ae-syntax"},
-    "ae-resolve": {"ae-span", "ae-syntax", "ae-ty"},
     "ae-layout": {"ae-span", "ae-ty"},
     "ae-mir": {"ae-span", "ae-ty"},
-    "ae-hir": {"ae-span", "ae-syntax", "ae-resolve"},
+    "ae-hir": {"ae-span", "ae-syntax", "ae-ty"},
     "ae-typeck": {"ae-span", "ae-ty", "ae-hir"},
     "ae-codegen-c": {"ae-span", "ae-ty", "ae-layout", "ae-mir"},
     "ae-codegen-wasm": {"ae-span", "ae-ty", "ae-layout", "ae-mir"},
     "ae-lsp": {"ae-span", "ae-syntax", "ae-query"},
     "ae-compiler": {
+        "ae-typeck",
         "ae-span",
         "ae-syntax",
         "ae-ty",
         "ae-query",
-        "ae-resolve",
         "ae-layout",
         "ae-mir",
         "ae-codegen-c",
@@ -60,8 +59,6 @@ ALLOWED_CRATE_DEPS: Dict[str, Set[str]] = {
         "ae-span",
         "ae-syntax",
         "ae-ty",
-        "ae-query",
-        "ae-resolve",
         "ae-hir",
         "ae-lsp",
         "ae-compiler",
@@ -87,16 +84,9 @@ EDITION_ISOLATION_PREFIXES = (
     "crates/ae-typeck/",
 )
 
-# Thread-stack zero-growth ratchet (constitution §3): any `stack_size(...)`
-# above `MAX_THREAD_STACK_BYTES` must be ratcheted at its current size. The
-# two entries are the known deep-recursion fallbacks slated for removal in
-# Phase 3, when an explicit HIR depth limit replaces the enlarged worker
-# stack; no new or grown stack allocation may slip in meanwhile.
+# No compiler or CLI worker requires an enlarged stack.
 MAX_THREAD_STACK_BYTES = 1 * 1024 * 1024
-STACK_BUDGET_RATCHET: Dict[str, int] = {
-    "src/main.rs": 256 * 1024 * 1024,
-    "crates/ae-compiler/src/frontend/driver.rs": 16 * 1024 * 1024,
-}
+STACK_BUDGET_RATCHET: Dict[str, int] = {}
 
 # Explicit zero-growth allowlist for forbidden global-state patterns.
 # Maps (posix_rel_path, pattern_name) -> max_occurrences.
@@ -578,7 +568,7 @@ def check_compiler_purity(
     if ortho_tys > 18:
         violations.append(f"PURITY: OrthoTyKind has {ortho_tys} variants (ceiling 18)")
 
-    thir_exprs = count_enum_variants(root / "crates/ae-typeck/src/thir.rs", "ThirExprKind")
+    thir_exprs = count_enum_variants(root / "crates/ae-ty/src/thir.rs", "ThirExprKind")
     if thir_exprs > 25:
         violations.append(f"PURITY: ThirExprKind has {thir_exprs} variants (ceiling 25)")
 

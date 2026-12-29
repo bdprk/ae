@@ -153,7 +153,9 @@ impl LspSession {
 
     /// Close an open document. Returns `true` if the document was open.
     pub fn did_close(&mut self, uri: &str) -> bool {
-        self.documents.remove(uri).is_some()
+        let Some(doc) = self.documents.remove(uri) else { return false };
+        self.db.remove_source(doc.file_id);
+        true
     }
 
     /// Register a directed import edge from `importer_uri` to `imported_uri`.

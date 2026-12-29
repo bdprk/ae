@@ -439,7 +439,7 @@ impl<'a> Parser<'a> {
     }
     pub(super) fn statement_has_unchecked_operation(&self, statement: &Statement) -> bool {
         match statement {
-            Statement::Unsafe(body) => self.block_has_unchecked_operation(body),
+            Statement::Unsafe(body) | Statement::Defer(body) => self.block_has_unchecked_operation(body),
             Statement::PtrStore(..) => true,
             Statement::If(cond, yes, no) => {
                 self.expr_has_unchecked_operation(cond)

@@ -6,7 +6,7 @@ impl<'a> Parser<'a> {
         name: &str,
         expression: &ae_syntax::expression::Expression,
         arguments: &[ae_syntax::expression::Expression],
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
         line: usize,
         column: usize,
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {

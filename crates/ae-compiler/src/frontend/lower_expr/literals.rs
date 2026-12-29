@@ -6,7 +6,7 @@ impl<'a> Parser<'a> {
     pub(super) fn lower_scalar_struct(
         &mut self,
         expression: &ae_syntax::expression::Expression,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         let ExpressionKind::Struct { target, fields } = &expression.kind else {
@@ -167,7 +167,7 @@ impl<'a> Parser<'a> {
         &mut self,
         expression: &ae_syntax::expression::Expression,
         arguments: &[ae_syntax::expression::Expression],
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         // The shared variant lowering already answers generic instances

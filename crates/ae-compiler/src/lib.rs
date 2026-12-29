@@ -1,4 +1,71 @@
 pub mod frontend;
+
+fn checked_thir(file: &str, source: &str, edition: Option<&str>) -> Result<ae_typeck::ThirProgram, String> {
+    let hir = ae_hir::body::lower_package_source(file, source, edition)?;
+    ae_typeck::check_module(&hir)
+}
+
+/// Compile a self-contained source module through owned HIR and THIR.
+/// Unsupported constructs return a diagnostic before any backend runs.
+pub fn compile_owned_source(file: &str, source: &str, edition: Option<&str>) -> Result<Vec<ae_mir::Body>, String> {
+    Ok(compile_owned_program(file, source, edition)?.bodies)
+}
+
+/// Preserve shared metadata and the post-optimization entry index for backends.
+pub fn compile_owned_program(
+    file: &str,
+    source: &str,
+    edition: Option<&str>,
+) -> Result<ae_mir::MirProgram, String> {
+    ae_mir::lower_thir(&checked_thir(file, source, edition)?)
+}
+
+/// Emit the standalone THIR stage without serializing randomized interner maps.
+pub fn format_thir(file: &str, source: &str, edition: Option<&str>) -> Result<String, String> {
+    dump_thir(checked_thir(file, source, edition)?)
+}
+
+pub fn format_thir_path_with_imports(
+    path: &std::path::Path,
+    imports: &ae_hir::PackageImports,
+) -> Result<String, String> {
+    dump_thir(checked_package(path, imports)?)
+}
+
+fn checked_package(
+    path: &std::path::Path,
+    imports: &ae_hir::PackageImports,
+) -> Result<ae_typeck::ThirProgram, String> {
+    let modules = ae_hir::resolver::imports::lower_package(path, imports)?;
+    ae_typeck::check_package(&modules)
+}
+
+/// Compile a package with the same module graph and type checking as emit-thir.
+pub fn compile_owned_path_with_imports(
+    path: &std::path::Path,
+    imports: &ae_hir::PackageImports,
+) -> Result<ae_mir::MirProgram, String> {
+    ae_mir::lower_thir(&checked_package(path, imports)?)
+}
+
+fn dump_thir(program: ae_typeck::ThirProgram) -> Result<String, String> {
+    use std::fmt::Write;
+    let mut out = String::new();
+    for i in 0..program.ty_ctx.len() {
+        let id = ae_ty::TyId(i as u32);
+        let kind = program.ty_ctx.kind(id);
+        writeln!(out, "{id:?} = {kind:?}").unwrap();
+        if let ae_ty::OrthoTyKind::FnPtr(sig) = kind {
+            let sig = program.ty_ctx.sig(sig);
+            writeln!(out, "  {:?} -> {:?}", program.ty_ctx.list(sig.params), sig.ret).unwrap();
+        }
+    }
+    for body in program.bodies {
+        writeln!(out, "{body:#?}").unwrap();
+    }
+    Ok(out)
+}
+
 pub use ae_codegen_c;
 pub use ae_layout;
 pub use ae_mir;

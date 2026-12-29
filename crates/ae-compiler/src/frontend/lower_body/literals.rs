@@ -61,7 +61,7 @@ impl<'a> Parser<'a> {
     pub(in super::super) fn lower_scalar_statements(
         &mut self,
         body: &[ae_syntax::statement::Statement],
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Vec<Statement>, ae_span::Diagnostic> {
         use ae_syntax::statement::StatementKind;
         self.take(Kind::LBrace)?;

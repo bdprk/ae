@@ -208,14 +208,14 @@ mod tests {
     #[ignore]
     fn pure_mir_interp_run_coverage() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let _ = std::env::set_current_dir(&root);
+        std::env::set_current_dir(&root).expect("workspace root");
         let run_dir = root.join("tests/run");
         let mut ok = 0usize;
         let mut fail = 0usize;
         let mut failures = Vec::new();
         let mut entries: Vec<_> = std::fs::read_dir(&run_dir)
             .unwrap()
-            .filter_map(|e| e.ok())
+            .map(|e| e.expect("read run fixture entry"))
             .map(|e| e.path())
             .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("ae"))
             .collect();
@@ -243,36 +243,28 @@ mod tests {
             let expected_err = std::fs::read_to_string(path.with_extension("stderr"))
                 .unwrap_or_default()
                 .replace("\r\n", "\n");
-            let matched = match &ran {
-                Ok((out, code)) => {
-                    expected_exit == 0
-                        && *code == 0
-                        && out.replace("\r\n", "\n") == expected
-                }
-                Err((_, err)) => {
-                    expected_exit != 0 && err.replace("\r\n", "\n").trim() == expected_err.trim()
-                }
+            let (out, code, err) = match &ran {
+                Ok((out, code)) => (out, *code, ""),
+                Err((out, err)) => (out, 1, err.as_str()),
             };
+            let matched = code == expected_exit
+                && out.replace("\r\n", "\n") == expected
+                && err.replace("\r\n", "\n").trim() == expected_err.trim();
             if matched {
                 ok += 1;
             } else {
                 fail += 1;
-                match ran {
-                    Ok((out, code)) => failures.push(format!(
-                        "{}: code={code} out={out:?} expected={expected:?}",
-                        path.file_name().unwrap().to_string_lossy()
-                    )),
-                    Err((_, err)) => failures.push(format!(
-                        "{}: {err} expected_err={expected_err:?}",
-                        path.file_name().unwrap().to_string_lossy()
-                    )),
-                }
+                failures.push(format!(
+                    "{}: exit={code} expected_exit={expected_exit} out={out:?} expected={expected:?} err={err:?} expected_err={expected_err:?}",
+                    path.file_name().unwrap().to_string_lossy()
+                ));
             }
         }
         eprintln!("pure MIR interp coverage: ok={ok} fail={fail}");
         for line in &failures {
             eprintln!("  {line}");
         }
-        assert!(fail == 0 || ok > 0, "coverage probe");
+        assert!(ok + fail > 0, "empty MIR interpreter corpus");
+        assert_eq!(fail, 0, "MIR interpreter corpus mismatches");
     }
 }

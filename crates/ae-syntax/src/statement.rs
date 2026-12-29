@@ -48,6 +48,7 @@ pub enum StatementKind {
     Break,
     Continue,
     Unsafe(Vec<Statement>),
+    Defer(Vec<Statement>),
     /// A call used for its effect. The compiler requires a trailing `?`; the
     /// grammar keeps the flag so the resolver can report it.
     Expr { value: Expression, propagates: bool },
@@ -244,6 +245,13 @@ impl Parser<'_> {
                 let condition = Expression { kind: ExpressionKind::Atom(Kind::True), range: start..start + 4 };
                 StatementKind::While { condition, body }
             }
+            _ => self.other_statement()?,
+        };
+        Ok(Statement { kind, range: start..self.tokens[self.pos - 1].end })
+    }
+
+    fn other_statement(&mut self) -> Result<StatementKind, Diagnostic> {
+        Ok(match self.current().kind {
             Kind::For => {
                 self.pos += 1;
                 let (binding, binding_range) = self.identifier()?;
@@ -265,14 +273,18 @@ impl Parser<'_> {
                 let (subject, arms) = self.match_statement()?;
                 StatementKind::Match { subject, arms }
             }
+            Kind::Ident(ref name) if name == "defer"
+                && self.tokens.get(self.pos + 1).is_some_and(|t| t.kind == Kind::LBrace) => {
+                self.pos += 1;
+                StatementKind::Defer(self.block()?)
+            }
             Kind::Unsafe => {
                 self.pos += 1;
                 let body = self.block()?;
                 StatementKind::Unsafe(body)
             }
             _ => self.simple_statement()?,
-        };
-        Ok(Statement { kind, range: start..self.tokens[self.pos - 1].end })
+        })
     }
 
     fn simple_statement(&mut self) -> Result<StatementKind, Diagnostic> {
@@ -402,7 +414,7 @@ pub fn visit_statements(statement: &Statement, visit: &mut impl FnMut(&Statement
         StatementKind::While { body, .. }
         | StatementKind::ForRange { body, .. }
         | StatementKind::ForIn { body, .. }
-        | StatementKind::Unsafe(body) => body.iter().for_each(|inner| visit_statements(inner, visit)),
+        | StatementKind::Defer(body) | StatementKind::Unsafe(body) => body.iter().for_each(|inner| visit_statements(inner, visit)),
         StatementKind::Match { arms, .. } => {
             arms.iter().for_each(|arm| arm.body.iter().for_each(|inner| visit_statements(inner, visit)));
         }
@@ -426,7 +438,7 @@ impl Statement {
             StatementKind::ForRange { start, end, .. } => [Some(start), Some(end)],
             StatementKind::ForIn { iterable, .. } => [Some(iterable), None],
             StatementKind::Match { subject, .. } => [Some(subject), None],
-            StatementKind::Unsafe(_) | StatementKind::Break | StatementKind::Continue => [None, None],
+            StatementKind::Unsafe(_) | StatementKind::Defer(_) | StatementKind::Break | StatementKind::Continue => [None, None],
         };
         pair.into_iter().flatten()
     }

@@ -237,6 +237,7 @@ pub(in crate::frontend) enum Statement {
     Exit(Expr, Vec<(usize, Type)>),
     Frees(Vec<(usize, Type)>),
     Unsafe(Vec<Statement>),
+    Defer(Vec<Statement>),
     PtrStore(usize, Expr, usize, usize),
     AtomicStore(Box<Expr>, Box<Expr>),
     SharedSet(Box<Expr>, Box<Expr>, usize),

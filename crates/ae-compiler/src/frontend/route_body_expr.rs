@@ -2,7 +2,7 @@
 use super::*;
 use super::route_marks::*;
 
-pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Expression, resolved: &ResolvedExpressions, supports_call: &impl Fn(&str, usize) -> bool, supports_field: &impl Fn(&ae_syntax::expression::Expression, ae_resolve::Role) -> bool) -> bool {
+pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Expression, resolved: &ResolvedExpressions, supports_call: &impl Fn(&str, usize) -> bool, supports_field: &impl Fn(&ae_syntax::expression::Expression, ae_hir::resolver::Role) -> bool) -> bool {
     use ae_syntax::expression::ExpressionKind;
     match &expression.kind {
         // A name no local answers: the lowering reports the typed route's
@@ -70,7 +70,7 @@ pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Express
         // receiver, but only a scalar field lowers as a value.
         ExpressionKind::Field { base, .. } => {
             if receiver_field_root(expression).is_some() {
-                return supports_field(expression, ae_resolve::Role::Read);
+                return supports_field(expression, ae_hir::resolver::Role::Read);
             }
             // A field read on a *plain* call result (`f().x`,
             // `compute_mag[Delta](d).offset`): the call must be admissible and
@@ -108,12 +108,12 @@ pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Express
                     // (`v[i].inner.radius`): the inner chain is admissible on
                     // its own, and the lowering walks it recursively.
                     || (scalar_body_expression(base, resolved, supports_call, supports_field)
-                        && supports_field(base, ae_resolve::Role::Read)),
+                        && supports_field(base, ae_hir::resolver::Role::Read)),
                 // A field read on an indexed aggregate (`v[i].x`): the index
                 // itself must be admissible and the field gate resolves the
                 // element's field type from the vector/array interner.
                 ExpressionKind::Index { .. } => scalar_body_expression(base, resolved, supports_call, supports_field)
-                    && supports_field(expression, ae_resolve::Role::Read),
+                    && supports_field(expression, ae_hir::resolver::Role::Read),
                 ExpressionKind::Call { .. } => (plain_call_base || method_call_base)
                     && scalar_body_expression(base, resolved, supports_call, supports_field),
                 _ => false,
@@ -132,7 +132,7 @@ pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Express
                 // leaves open (a generic instance, an imported type): the scan
                 // is permissive for an ident-rooted chain and the lowering's
                 // re-check answers from the slot table.
-                || supports_field(expression, ae_resolve::Role::Read))
+                || supports_field(expression, ae_hir::resolver::Role::Read))
         }
         // A name with a bracket that the syntax tree kept as a specialization
         // (`arr[j]` at the end of an expression): the typed expression parser
@@ -295,14 +295,14 @@ pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Express
                 // admissible arguments); the lowering's re-check resolves the
                 // method and rejects the rest, which falls the body back to
                 // the typed route.
-                let method_ok = (supports_field(callee, ae_resolve::Role::Call) || supports_field(callee, ae_resolve::Role::Read))
+                let method_ok = (supports_field(callee, ae_hir::resolver::Role::Call) || supports_field(callee, ae_hir::resolver::Role::Read))
                     && arguments.iter().all(|argument| {
                         scalar_body_expression(argument, resolved, supports_call, supports_field)
                             || matches!(argument.kind, ExpressionKind::Atom(Kind::Text(_)))
                             || resolved.struct_field_views.contains(&argument.range.start)
                             || resolved.struct_field_handles.contains(&argument.range.start)
                             || (matches!(argument.kind, ExpressionKind::Field { .. })
-                                && supports_field(argument, ae_resolve::Role::Read))
+                                && supports_field(argument, ae_hir::resolver::Role::Read))
                             || matches!(&argument.kind, ExpressionKind::Atom(Kind::Ident(name))
                                 if name != "self" && resolved.scalar_reads.get(&argument.range.start)
                                     .is_some_and(|id| resolved.owned_text_bindings.contains(id)
@@ -371,7 +371,7 @@ pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Express
                         || resolved.struct_field_handles.contains(&argument.range.start)
                         || resolved.struct_field_reads.contains(&argument.range.start)
                         || (matches!(argument.kind, ExpressionKind::Field { .. })
-                            && supports_field(argument, ae_resolve::Role::Read))
+                            && supports_field(argument, ae_hir::resolver::Role::Read))
                         || resolved.enum_constructors.contains(&argument.range.start)
                         || matches!(&argument.kind, ExpressionKind::Closure { body, .. }
                             if resolved.scalar_bodies.contains_key(&body.start))
@@ -416,7 +416,7 @@ pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Express
                     || resolved.unresolved_calls.contains(&callee.range.start))
                     && supports_call(name, callee.range.start))
                 && arguments.iter().all(|argument| scalar_body_expression(argument, resolved, supports_call, supports_field)
-                    || receiver_value(argument).is_some_and(|atom| supports_field(atom, ae_resolve::Role::Read))
+                    || receiver_value(argument).is_some_and(|atom| supports_field(atom, ae_hir::resolver::Role::Read))
                     // An owned aggregate passed by value is a move, not a
                     // value read: the ident eligibility excludes struct
                     // slots, so the argument position re-admits them.
@@ -443,7 +443,7 @@ pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Express
                     // type (view, scalar, or rejected struct chain).
                     || resolved.struct_field_reads.contains(&argument.range.start)
                     || (matches!(argument.kind, ExpressionKind::Field { .. })
-                        && supports_field(argument, ae_resolve::Role::Read))
+                        && supports_field(argument, ae_hir::resolver::Role::Read))
                     // An owned string in argument position: a `&string`
                     // parameter views it, a `string` parameter moves it (the
                     // lowering records which).

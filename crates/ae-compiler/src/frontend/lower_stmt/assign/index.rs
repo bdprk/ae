@@ -7,7 +7,7 @@ impl<'a> Parser<'a> {
         base: &ae_syntax::expression::Expression,
         index: &ae_syntax::expression::Expression,
         value: &ae_syntax::expression::Expression,
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         // An array element store (`a[i] = v`): eligibility
         // confirmed a resolved array binding and the plain

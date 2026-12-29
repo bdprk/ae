@@ -31,6 +31,8 @@ pub const MAX_TYPE_PARAMETERS: usize = 8;
 /// no spelling after the name, so its `ty` is an empty range.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypedName {
+    /// A leading ampersand on a receiver is outside its type range.
+    pub borrowed_receiver: bool,
     pub name: String,
     pub name_range: Range<usize>,
     pub mutable: bool,

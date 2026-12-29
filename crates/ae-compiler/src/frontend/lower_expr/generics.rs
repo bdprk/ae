@@ -8,7 +8,7 @@ impl<'a> Parser<'a> {
         call_start: usize,
         call_end: usize,
         arguments: &[ae_syntax::expression::Expression],
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
 
@@ -214,7 +214,7 @@ impl<'a> Parser<'a> {
         &mut self,
         expression: &ae_syntax::expression::Expression,
         annotation: Type,
-        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         let ExpressionKind::Call { callee, arguments, .. } = &expression.kind else { return Ok(None) };

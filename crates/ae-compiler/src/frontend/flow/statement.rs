@@ -2,28 +2,12 @@ use super::*;
 
 // Lower one statement; returns the continuation block and whether every
 // path through it ended unconditionally.
-pub(super) fn lower_statement(
-    statement: &Statement,
+pub(super) fn lower_statement<'a>(
+    statement: &'a Statement,
     current: usize,
-    lowering: &mut Lowering,
+    lowering: &mut Lowering<'a>,
 ) -> (usize, bool) {
     match statement {
-        Statement::Declare(id, value) if is_short_circuit(value) => {
-            let (join, value) = lower_boolean_value(value, current, lowering);
-            lowering
-                .block(join)
-                .statements
-                .push(Statement::Declare(*id, value));
-            (join, false)
-        }
-        Statement::Assign(id, value, release_old, line, column) if is_short_circuit(value) => {
-            let (join, value) = lower_boolean_value(value, current, lowering);
-            lowering
-                .block(join)
-                .statements
-                .push(Statement::Assign(*id, value, *release_old, *line, *column));
-            (join, false)
-        }
         Statement::If(cond, yes, no) => {
             let then_block = lowering.new_block();
             let else_block = lowering.new_block();
@@ -164,6 +148,38 @@ pub(super) fn lower_statement(
             let joined = join_all(&joins, lowering);
             (joined, all_ended)
         }
+        Statement::Unsafe(stmts) => {
+            let (after, ended) = lower_statements(stmts, current, lowering);
+            (after, ended)
+        }
+        _ => lower_non_branch(statement, current, lowering),
+    }
+}
+
+// Avoid reserving space for propagation and exit temporaries at every
+// nesting level while descending into structured control flow.
+fn lower_non_branch(
+    statement: &Statement,
+    current: usize,
+    lowering: &mut Lowering,
+) -> (usize, bool) {
+    match statement {
+        Statement::Declare(id, value) if is_short_circuit(value) => {
+            let (join, value) = lower_boolean_value(value, current, lowering);
+            lowering
+                .block(join)
+                .statements
+                .push(Statement::Declare(*id, value));
+            (join, false)
+        }
+        Statement::Assign(id, value, release_old, line, column) if is_short_circuit(value) => {
+            let (join, value) = lower_boolean_value(value, current, lowering);
+            lowering
+                .block(join)
+                .statements
+                .push(Statement::Assign(*id, value, *release_old, *line, *column));
+            (join, false)
+        }
         Statement::Propagate(value, ty, fields, binding, frees, target) => {
             let Type::Enum(_, layout) = *ty else {
                 unreachable!("propagation requires an enum")
@@ -184,6 +200,7 @@ pub(super) fn lower_statement(
                 vec![(0, success), (1, failure)],
                 None,
             );
+            let failure = run_deferred(0, failure, lowering);
             if !frees.is_empty() {
                 lowering
                     .block(failure)
@@ -313,6 +330,7 @@ pub(super) fn lower_statement(
             let (current, value) = lower_exit_operand(expr, current, lowering);
             // The release annotations ride the return: they are statements
             // the lowering keeps in order, then the return edge.
+            let current = run_deferred(0, current, lowering);
             if !frees.is_empty() {
                 lowering
                     .block(current)
@@ -341,6 +359,7 @@ pub(super) fn lower_statement(
                     value: expr.clone(),
                     field_move: field_move.clone(),
                 });
+            let current = run_deferred(0, current, lowering);
             if !frees.is_empty() {
                 lowering
                     .block(current)
@@ -353,6 +372,7 @@ pub(super) fn lower_statement(
         }
         Statement::Exit(code, frees) => {
             let (current, value) = lower_exit_operand(code, current, lowering);
+            let current = run_deferred(0, current, lowering);
             if !frees.is_empty() {
                 lowering
                     .block(current)
@@ -365,10 +385,6 @@ pub(super) fn lower_statement(
         // An `unsafe` block is a scoping container (M2.12 slice 1): its inner
         // statements lower inline, like the branches of an `if` minus the
         // branch, so the graph and every pass over it see flat statements.
-        Statement::Unsafe(stmts) => {
-            let (after, ended) = lower_statements(stmts, current, lowering);
-            (after, ended)
-        }
         Statement::Break => {
             let Some(exit) = lowering.loop_exits.last().copied() else {
                 // The parser rejects break outside loops; the arm is a guard.

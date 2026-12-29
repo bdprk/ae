@@ -10,7 +10,7 @@ impl<'a> Parser<'a> {
         &mut self,
         statement: &ae_syntax::statement::Statement,
         value: &ae_syntax::expression::Expression,
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         if self.sig.in_main {
             if matches!(&value.kind, ae_syntax::expression::ExpressionKind::Unit) {
@@ -182,7 +182,7 @@ impl<'a> Parser<'a> {
         condition: &ae_syntax::expression::Expression,
         then_body: &[ae_syntax::statement::Statement],
         else_body: &Option<ae_syntax::statement::ElseBranch>,
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         use ae_syntax::statement::ElseBranch;
         let value = self.lower_scalar_condition(condition, slots)?;
@@ -210,7 +210,7 @@ impl<'a> Parser<'a> {
         statement: &ae_syntax::statement::Statement,
         condition: &ae_syntax::expression::Expression,
         body: &[ae_syntax::statement::Statement],
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         let condition = self.lower_scalar_condition(condition, slots)?;
         if self.guards.loop_depth >= 64 {
@@ -227,7 +227,7 @@ impl<'a> Parser<'a> {
         &mut self,
         statement: &ae_syntax::statement::Statement,
         body: &[ae_syntax::statement::Statement],
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         // An `unsafe { ... }` block is a scoping container; mirror
         // the typed route's depth tracking and the W0702 note for
@@ -241,6 +241,7 @@ impl<'a> Parser<'a> {
         self.guards.unsafe_depth -= 1;
         let inner = inner?;
         if !self.block_has_unchecked_operation(&inner) {
+            self.tables.ctx.emitted_warning = true;
             eprintln!(
                 "ae: {}:{}: warning: unnecessary unsafe block (W0702): the body contains no unchecked operation",
                 block_line, block_column
@@ -257,7 +258,7 @@ impl<'a> Parser<'a> {
         subject: Expr,
         subject_ty: Type,
         arms: &[ae_syntax::statement::MatchArm],
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         self.lower_match(subject, subject_ty, |parser, index, names| {
             let definitions = names
@@ -300,7 +301,7 @@ impl<'a> Parser<'a> {
     pub(in crate::frontend) fn lower_match_temporary(
         &mut self,
         statement: &ae_syntax::statement::Statement,
-        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+        slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<Option<Vec<Statement>>, ae_span::Diagnostic> {
         use ae_syntax::statement::StatementKind;
         let StatementKind::Match { subject, arms } = &statement.kind else {

@@ -212,14 +212,7 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn expression(&mut self, minimum: u8) -> Result<Expression, Diagnostic> {
-        self.count_node()?;
-        // The restriction is positional: it applies to the top-level operand
-        // of a condition, and is lifted inside any bracketed subexpression
-        // (`if (Pair { a: 1 }).a == 1`). A binary condition keeps it, because
-        // the trailing `{` belongs to the body (`if x > best { .. }`).
-        let no_struct = self.no_struct;
-        self.no_struct = false;
+    fn primary_expression(&mut self, no_struct: bool) -> Result<Expression, Diagnostic> {
         let token = &self.tokens[self.cursor];
         let mut range = token.offset..token.end;
         let kind = if let Some(power) = prefix_binding_power(&token.kind) {
@@ -232,28 +225,6 @@ impl Parser<'_> {
             ExpressionKind::Prefix { operator: token.kind.clone(), operand: Box::new(operand) }
         } else {
             match &token.kind {
-                Kind::Amp => {
-                    let (argument, end) = parse_borrow_argument(
-                        self.file, self.source, self.tokens, self.cursor, None,
-                    )?;
-                    self.cursor = end;
-                    let ExpressionKind::BorrowArgument { name, name_range, mutable, fields, index } = argument.kind else {
-                        unreachable!("expected a borrowed binding");
-                    };
-                    if index.is_some() || !fields.is_empty() {
-                        return Err(self.error("an address cast must borrow a whole binding; '&name.field'/'&name[index]' are call arguments only"));
-                    }
-                    if self.current().kind != Kind::As {
-                        return Err(self.error("a borrow expression must be cast to a pointer"));
-                    }
-                    self.cursor += 1;
-                    let (target_mutable, pointee) = self.pointer_cast_target()?;
-                    if mutable != target_mutable {
-                        return Err(self.error("pointer qualifier must match the address borrow"));
-                    }
-                    range.end = pointee.end;
-                    ExpressionKind::AddressCast { binding: name, binding_range: name_range, mutable, pointee }
-                }
                 Kind::LParen => {
                     self.cursor += 1;
                     if self.current().kind == Kind::RParen {
@@ -268,45 +239,88 @@ impl Parser<'_> {
                         ExpressionKind::Group(Box::new(inner))
                     }
                 }
-                Kind::LBracket => {
-                    let elements = self.collection(false)?;
-                    range.end = self.tokens[self.cursor - 1].end;
-                    ExpressionKind::Array(elements)
-                }
-                Kind::Pipe => {
-                    self.cursor += 1;
-                    let kind = self.closure(false)?;
-                    range.end = self.tokens[self.cursor - 1].end;
-                    kind
-                }
-                Kind::Or if self.tokens.get(self.cursor + 1).is_some_and(|token| token.kind == Kind::Arrow) => {
-                    self.cursor += 1;
-                    let kind = self.closure(true)?;
-                    range.end = self.tokens[self.cursor - 1].end;
-                    kind
-                }
-                Kind::Ident(name) if (name == "vec" || name == "Vec")
-                    && self.tokens.get(self.cursor + 1).is_some_and(|token| token.kind == Kind::LBracket) =>
-                {
-                    self.cursor += 1;
-                    let elements = self.collection(true)?;
-                    range.end = self.tokens[self.cursor - 1].end;
-                    ExpressionKind::Vector(elements)
-                }
-                Kind::Ident(_) => {
-                    self.cursor += 1;
-                    ExpressionKind::Atom(token.kind.clone())
-                }
-                _ if parse_literal(token).is_some() => {
-                    self.cursor += 1;
-                    ExpressionKind::Atom(token.kind.clone())
-                }
-                // The typed route's wording and code: these fixtures pin it
-                // through `check --json`, and the two parsers must agree.
-                _ => return Err(self.error("expected expression").with_code("E0011")),
+                _ => return self.atom_or_literal(),
             }
         };
-        let left = self.postfix(Expression { kind, range }, no_struct)?;
+        Ok(Expression { kind, range })
+    }
+
+    fn atom_or_literal(&mut self) -> Result<Expression, Diagnostic> {
+        let token = &self.tokens[self.cursor];
+        let mut range = token.offset..token.end;
+        let kind = match &token.kind {
+            Kind::Amp => {
+                let (argument, end) = parse_borrow_argument(
+                    self.file, self.source, self.tokens, self.cursor, None,
+                )?;
+                self.cursor = end;
+                let ExpressionKind::BorrowArgument { name, name_range, mutable, fields, index } = argument.kind else {
+                    unreachable!("expected a borrowed binding");
+                };
+                if index.is_some() || !fields.is_empty() {
+                    return Err(self.error("an address cast must borrow a whole binding; '&name.field'/'&name[index]' are call arguments only"));
+                }
+                if self.current().kind != Kind::As {
+                    return Err(self.error("a borrow expression must be cast to a pointer"));
+                }
+                self.cursor += 1;
+                let (target_mutable, pointee) = self.pointer_cast_target()?;
+                if mutable != target_mutable {
+                    return Err(self.error("pointer qualifier must match the address borrow"));
+                }
+                range.end = pointee.end;
+                ExpressionKind::AddressCast { binding: name, binding_range: name_range, mutable, pointee }
+            }
+            Kind::LBracket => {
+                let elements = self.collection(false)?;
+                range.end = self.tokens[self.cursor - 1].end;
+                ExpressionKind::Array(elements)
+            }
+            Kind::Pipe => {
+                self.cursor += 1;
+                let kind = self.closure(false)?;
+                range.end = self.tokens[self.cursor - 1].end;
+                kind
+            }
+            Kind::Or if self.tokens.get(self.cursor + 1).is_some_and(|token| token.kind == Kind::Arrow) => {
+                self.cursor += 1;
+                let kind = self.closure(true)?;
+                range.end = self.tokens[self.cursor - 1].end;
+                kind
+            }
+            Kind::Ident(name) if (name == "vec" || name == "Vec")
+                && self.tokens.get(self.cursor + 1).is_some_and(|token| token.kind == Kind::LBracket) =>
+            {
+                self.cursor += 1;
+                let elements = self.collection(true)?;
+                range.end = self.tokens[self.cursor - 1].end;
+                ExpressionKind::Vector(elements)
+            }
+            Kind::Ident(_) => {
+                self.cursor += 1;
+                ExpressionKind::Atom(token.kind.clone())
+            }
+            _ if parse_literal(token).is_some() => {
+                self.cursor += 1;
+                ExpressionKind::Atom(token.kind.clone())
+            }
+            // The typed route's wording and code: these fixtures pin it
+            // through `check --json`, and the two parsers must agree.
+            _ => return Err(self.error("expected expression").with_code("E0011")),
+        };
+        Ok(Expression { kind, range })
+    }
+
+    fn expression(&mut self, minimum: u8) -> Result<Expression, Diagnostic> {
+        self.count_node()?;
+        // The restriction is positional: it applies to the top-level operand
+        // of a condition, and is lifted inside any bracketed subexpression
+        // (`if (Pair { a: 1 }).a == 1`). A binary condition keeps it, because
+        // the trailing `{` belongs to the body (`if x > best { .. }`).
+        let no_struct = self.no_struct;
+        self.no_struct = false;
+        let primary = self.primary_expression(no_struct)?;
+        let left = self.postfix(primary, no_struct)?;
         // Restore the flag for the binary continuation only: its right operand
         // is still the same condition, so `x > best {` must stop at `{`.
         self.no_struct = no_struct;
@@ -489,88 +503,94 @@ impl Parser<'_> {
                     self.cursor += 1;
                     ExpressionKind::Call { callee: Box::new(base), arguments }
                 }
-                // `[` after a name or a qualified path: a type-argument list
-                // (`Pair[string, i64]`, `ptr::null[T]`), a call with explicit
-                // type arguments (`identity[i64](41)`), or an index of a
-                // binding; the lookahead decides.
-                Kind::LBracket if matches!(&base.kind, ExpressionKind::Atom(Kind::Ident(_)) | ExpressionKind::Qualified { .. }) => {
-                    let start = self.cursor - 1;
-                    let end = crate::declaration::skip_type_parameter_list(self.tokens, start);
-                    if self.tokens.get(end).is_some_and(|token| matches!(token.kind, Kind::ColonColon | Kind::LBrace)) {
-                        // `Name[...] ::` / `Name[...] {` is a generic
-                        // instantiation (`Pair[string, i64] { ... }`,
-                        // `Option[i64]::Some`) — unless the bracket contents
-                        // are not a type argument list, in which case this
-                        // was an index whose value a brace follows
-                        // (`if arr[i + 1] {`). Names are the only authority
-                        // here, and the grammar has none, so a non-type
-                        // spelling falls back to indexing and the caller
-                        // owns the brace (ADR-0228's grammar survey).
-                        match crate::declaration::expression_type_arguments(
-                            self.file, self.source, self.tokens, start,
-                        ) {
-                            Ok((arguments, args_end)) => {
-                                self.cursor = args_end;
-                                ExpressionKind::Specialization { base: Box::new(base), arguments }
-                            }
-                            _ => self.index(base)?,
-                        }
-                    } else if self.tokens.get(end).is_some_and(|token| token.kind == Kind::LParen) {
-                        match crate::declaration::expression_type_arguments(
-                            self.file, self.source, self.tokens, start,
-                        ) {
-                            Ok((arguments, end)) if matches!(self.tokens[start + 1].kind, Kind::Ident(_)) => {
-                                self.cursor = end;
-                                ExpressionKind::BracketedCallTarget { base: Box::new(base), arguments }
-                            }
-                            _ => self.index(base)?,
-                        }
-                    } else {
-                        self.index(base)?
-                    }
-                }
-                Kind::LBracket => self.index(base)?,
-                Kind::LBrace => {
-                    let fields = self.struct_fields()?;
-                    ExpressionKind::Struct { target: Box::new(base), fields }
-                }
-                Kind::As => {
-                    if matches!(self.current().kind, Kind::Ident(_)) {
-                        let token = self.current().clone();
-                        let end = if matches!(&token.kind, Kind::Ident(name) if name == "dyn")
-                            && self.tokens.get(self.cursor + 1).is_some_and(|next| matches!(next.kind, Kind::Ident(_)))
-                        {
-                            self.cursor += 2;
-                            self.tokens[self.cursor - 1].end
-                        } else {
-                            self.cursor += 1;
-                            token.end
-                        };
-                        ExpressionKind::ScalarCast {
-                            base: Box::new(base),
-                            target: token.offset..end,
-                        }
-                    } else {
-                        let (mutable, pointee) = self.pointer_cast_target()?;
-                        ExpressionKind::PointerCast { base: Box::new(base), mutable, pointee }
-                    }
-                }
-                Kind::Dot => {
-                    let name = crate::parse_identifier(self.file, self.source, self.current())?.to_owned();
-                    self.cursor += 1;
-                    ExpressionKind::Field { base: Box::new(base), name }
-                }
-                Kind::ColonColon => {
-                    let (name, end) = crate::pattern::parse_variant_suffix(
-                        self.file, self.source, self.tokens, self.cursor - 1,
-                    )?;
-                    self.cursor = end;
-                    ExpressionKind::Qualified { base: Box::new(base), name }
-                }
-                _ => unreachable!("postfix opener"),
+                _ => self.non_call_postfix(base, opener)?,
             };
             base = Expression { kind, range: start..self.tokens[self.cursor - 1].end };
         }
         Ok(base)
+    }
+
+    fn non_call_postfix(&mut self, base: Expression, opener: &Kind) -> Result<ExpressionKind, Diagnostic> {
+        Ok(match opener {
+            // `[` after a name or a qualified path: a type-argument list
+            // (`Pair[string, i64]`, `ptr::null[T]`), a call with explicit
+            // type arguments (`identity[i64](41)`), or an index of a
+            // binding; the lookahead decides.
+            Kind::LBracket if matches!(&base.kind, ExpressionKind::Atom(Kind::Ident(_)) | ExpressionKind::Qualified { .. }) => {
+                let start = self.cursor - 1;
+                let end = crate::declaration::skip_type_parameter_list(self.tokens, start);
+                if self.tokens.get(end).is_some_and(|token| matches!(token.kind, Kind::ColonColon | Kind::LBrace)) {
+                    // `Name[...] ::` / `Name[...] {` is a generic
+                    // instantiation (`Pair[string, i64] { ... }`,
+                    // `Option[i64]::Some`) — unless the bracket contents
+                    // are not a type argument list, in which case this
+                    // was an index whose value a brace follows
+                    // (`if arr[i + 1] {`). Names are the only authority
+                    // here, and the grammar has none, so a non-type
+                    // spelling falls back to indexing and the caller
+                    // owns the brace (ADR-0228's grammar survey).
+                    match crate::declaration::expression_type_arguments(
+                        self.file, self.source, self.tokens, start,
+                    ) {
+                        Ok((arguments, args_end)) => {
+                            self.cursor = args_end;
+                            ExpressionKind::Specialization { base: Box::new(base), arguments }
+                        }
+                        _ => self.index(base)?,
+                    }
+                } else if self.tokens.get(end).is_some_and(|token| token.kind == Kind::LParen) {
+                    match crate::declaration::expression_type_arguments(
+                        self.file, self.source, self.tokens, start,
+                    ) {
+                        Ok((arguments, end)) if matches!(self.tokens[start + 1].kind, Kind::Ident(_)) => {
+                            self.cursor = end;
+                            ExpressionKind::BracketedCallTarget { base: Box::new(base), arguments }
+                        }
+                        _ => self.index(base)?,
+                    }
+                } else {
+                    self.index(base)?
+                }
+            }
+            Kind::LBracket => self.index(base)?,
+            Kind::LBrace => {
+                let fields = self.struct_fields()?;
+                ExpressionKind::Struct { target: Box::new(base), fields }
+            }
+            Kind::As => {
+                if matches!(self.current().kind, Kind::Ident(_)) {
+                    let token = self.current().clone();
+                    let end = if matches!(&token.kind, Kind::Ident(name) if name == "dyn")
+                        && self.tokens.get(self.cursor + 1).is_some_and(|next| matches!(next.kind, Kind::Ident(_)))
+                    {
+                        self.cursor += 2;
+                        self.tokens[self.cursor - 1].end
+                    } else {
+                        self.cursor += 1;
+                        token.end
+                    };
+                    ExpressionKind::ScalarCast {
+                        base: Box::new(base),
+                        target: token.offset..end,
+                    }
+                } else {
+                    let (mutable, pointee) = self.pointer_cast_target()?;
+                    ExpressionKind::PointerCast { base: Box::new(base), mutable, pointee }
+                }
+            }
+            Kind::Dot => {
+                let name = crate::parse_identifier(self.file, self.source, self.current())?.to_owned();
+                self.cursor += 1;
+                ExpressionKind::Field { base: Box::new(base), name }
+            }
+            Kind::ColonColon => {
+                let (name, end) = crate::pattern::parse_variant_suffix(
+                    self.file, self.source, self.tokens, self.cursor - 1,
+                )?;
+                self.cursor = end;
+                ExpressionKind::Qualified { base: Box::new(base), name }
+            }
+            _ => unreachable!("postfix opener"),
+        })
     }
 }

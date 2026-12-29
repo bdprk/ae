@@ -6,26 +6,6 @@ pub fn check(source: &str) -> Result<(), String> {
 }
 
 pub fn check_source_diagnostic(source: &str) -> Result<(), FrontendDiagnostic> {
-    // The front end recurses over nesting (expressions, blocks, generic
-    // instances, trait resolution). A pathological input — a malformed
-    // generic body whose enclosing function still parses to a complete
-    // `main`, for instance — can drive that depth past a 2 MB thread's
-    // stack, which aborts the process instead of producing a diagnostic.
-    // A dedicated large stack keeps every malformed input a diagnostic;
-    // the structural fix (an explicit depth limit at the HIR cutover)
-    // belongs to phase P1.
-    const FRONTEND_STACK: usize = 16 * 1024 * 1024;
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .stack_size(FRONTEND_STACK)
-            .spawn_scoped(scope, || check_source_here(source))
-            .expect("spawn the front-end worker")
-            .join()
-            .expect("the front-end worker returns a diagnostic, never a panic")
-    })
-}
-
-fn check_source_here(source: &str) -> Result<(), FrontendDiagnostic> {
     let mut shared: SharedFunctions = HashMap::new();
     let mut structs: Vec<StructDef> = prelude_payload_structs();
     let mut struct_names: HashMap<String, usize> = HashMap::new();
@@ -110,6 +90,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "E0207" => "The named function or method is not declared. Check the spelling and that the declaration is in scope or in the imported module.",
         "E0700" => "A raw pointer is dereferenced or written outside an unsafe block. Wrap the operation in unsafe and document the invariant that makes it sound.",
         "E0701" => "An unsafe fn or a declared extern is called outside an unsafe block. Wrap the call in unsafe; the caller takes responsibility for the function's preconditions.",
+        "E0705" => "This package forbids unsafe blocks and unsafe function declarations in ae.toml. Use a safe API or move the operation behind a reviewed dependency boundary.",
         "E0704" => "An unsafe fn has no doc comment above it. Write a /// comment naming what the caller must guarantee (validity, aliasing, thread context); presence is checked, truth is the author's job.",
         _ => return None,
     })

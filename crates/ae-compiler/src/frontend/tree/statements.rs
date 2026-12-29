@@ -489,8 +489,8 @@ impl<'a> TreePrinter<'a> {
                     .join(", ");
                 self.line(&format!("release {}", list));
             }
-            Statement::Unsafe(inner) => {
-                self.line("unsafe {");
+            Statement::Unsafe(inner) | Statement::Defer(inner) => {
+                self.line(if matches!(statement, Statement::Defer(_)) { "defer {" } else { "unsafe {" });
                 self.indent += 1;
                 for statement in inner {
                     self.statement(statement);
