@@ -15,9 +15,9 @@ disagree, the script wins.
 
 - One module owns one concept. The remaining monoliths and their target splits are tracked in [architecture/overview.md](architecture/overview.md); do not add a new responsibility to one when a small module owns it cleanly. Split a file before it crosses the 750-line mechanical ceiling in `scripts/arch_lint.py`, or when two unrelated responsibilities share it.
 - Prefer a directory module (`foo/mod.rs` + `foo/*.rs`) over a monolith.
-- The compiler pipeline is layered: `ae-syntax` (grammar) -> `ae-resolve`
-  (names/types) -> `ae-ty` (type identities) -> `ae-compiler` (lowering and
-  codegen) -> drivers. A lower layer never imports a higher one.
+- The compiler pipeline is layered: `ae-syntax` (grammar) -> `ae-hir`
+  (names and modules) -> `ae-typeck` (type checking) -> `ae-mir` (lowering
+  and analysis) -> backends. These layers share type identities from `ae-ty`. A lower layer never imports a higher one.
 - `std/core` has no OS/allocation dependency; `std/alloc` adds allocation;
   `std/std` adds hosted services. Keep the layering explicit.
 

@@ -15,11 +15,11 @@ question and hands a typed value to the next stage:
 ```text
 source text
   -> ae-syntax        grammar, tokens, declarations, AST
-  -> ae-hir           the resolved, edition-normalized surface
-  -> ae-resolve       names, imports, package editions
-  -> ae-ty            type identities, interning, unification
-  -> ae-compiler      lowering: typed tree -> MIR / pure MIR
-  -> ae-mir           borrow checking, validation, optimization, evaluation
+  -> ae-hir           names, imports, package editions, owned function bodies
+  -> ae-ty            type identities, interning, shared THIR data
+  -> ae-typeck        type checking and THIR construction for owned HIR
+  -> ae-compiler      driver and remaining typed-tree lowering
+  -> ae-mir           THIR lowering, borrow checking, validation, optimization, evaluation
   -> ae-codegen-c     C11 emission and the runtime
   -> ae-codegen-wasm  WebAssembly 1.0 binary / WAT emission and validation
   -> src              CLI, package manager, cache, release tooling
@@ -30,6 +30,46 @@ source text
 injects the front end's diagnostics through its provider hook. A lower layer never
 imports a higher one. The dependency direction is part of the architecture, not
 a suggestion.
+
+### Owned HIR and static dispatch
+
+`ae emit-thir <source-or-project>` and
+`ae_compiler::compile_owned_path_with_imports` share package loading and
+type checking. The latter passes the checked program to `ae_mir::lower_thir`.
+The regular build and run commands still use the typed-tree frontend.
+
+The loader visits each canonical module once and links its public declarations
+by definition ID. Private helpers with identical names retain distinct IDs.
+A generic body uses its defining module for names and source locations.
+`ae-typeck` checks each trait implementation against the declared signatures
+and requires it to live with the trait or the type. It selects methods for
+concrete type arguments and emits ordinary direct calls. This path supports
+by-value, shared and mutable struct receivers, including reborrows through
+nested fields. Struct references lower to MIR places and use linear-memory
+addresses in Wasm. Dynamic trait objects still need lowering in this pipeline.
+
+Enum constructors use the declaration order for variant tags. The type checker
+resolves payload types in the defining module and stores a separate layout for
+each concrete type argument list. MIR uses those layouts for construction and
+drop. The type checker specializes a matrix of nested patterns to detect
+unreachable arms and missing cases. MIR evaluates the subject once and
+checks each enclosing tag before accessing its payload. String and struct
+bindings borrow the payload. The subject remains available after the match.
+
+Run `cargo test --test owned_mir match_` to exercise nested patterns,
+borrow errors, and execution through the MIR interpreter and C backend.
+The scalar result test also runs generated Wasm when Node.js is installed.
+
+The owned frontend lowers `&string` parameters and `slice_view` results to
+MIR string views. Borrow checking tracks the source through the last use
+of the view. A temporary string passed by reference stays alive through
+the call. `len` counts UTF-8 bytes. Concatenation and `to_string` produce
+owned strings that can outlive the source.
+
+Run `cargo test --test owned_mir trait` to check static dispatch and
+coherence. The standard-library fixture test compares MIR interpreter output
+and compiled C output with the same checked-in snapshots. The scalar dispatch
+tests also execute generated Wasm when Node.js is available.
 
 ### Pure-MIR optimization and equivalence (`ae-mir`)
 
