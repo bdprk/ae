@@ -24,6 +24,51 @@ impl Checker<'_> {
         K::Call { callee, args }
     }
 
+    // These builtins only read their inputs. The result is a fresh value,
+    // unlike slice_view, which keeps a loan on a particular place.
+    fn text_builtin(
+        &mut self,
+        name: &str,
+        values: &[Expr],
+        span: &Span,
+    ) -> Result<Option<(TyId, K)>, String> {
+        let (op, strings, indices, result) = match name {
+            "contains" => ("contains", 2, 0, T::Bool),
+            "starts_with" => ("starts_with", 2, 0, T::Bool),
+            "ends_with" => ("ends_with", 2, 0, T::Bool),
+            "trim" => ("trim", 1, 0, T::Str),
+            "replace" => ("replace", 3, 0, T::Str),
+            "repeat" => ("repeat", 1, 1, T::Str),
+            "slice" => ("slice", 1, 2, T::Str),
+            "utf8_len" => ("utf8_len", 1, 0, T::Int(IntTy::I64)),
+            "utf8_prefix" => ("utf8_prefix", 1, 1, T::Str),
+            _ => return Ok(None),
+        };
+        if values.len() != strings + indices {
+            return Err(format!("{name} expects {} arguments", strings + indices));
+        }
+        let mut args = Vec::with_capacity(values.len());
+        for (i, input) in values.iter().enumerate() {
+            let value = self.expr(input)?;
+            if i < strings {
+                if !self.string_like(value.ty) {
+                    return Err(format!(
+                        "{name} expects a string or string view at argument {}",
+                        i + 1
+                    ));
+                }
+                args.push(self.as_string_view(value));
+            } else {
+                if self.ctx.kind(value.ty) != T::Int(IntTy::I64) {
+                    return Err(format!("{name} expects i64 at argument {}", i + 1));
+                }
+                args.push(value);
+            }
+        }
+        let ty = self.ctx.intern(result);
+        Ok(Some((ty, self.runtime_call(op, args, ty, span))))
+    }
+
     // The receiver is checked once, before arguments. Backends see an
     // ordinary direct call and apply their existing move and drop rules.
     fn method_call(
@@ -115,6 +160,13 @@ impl Checker<'_> {
                 return self.method_call(target, name, None, values, &f.span);
             }
             _ => {}
+        }
+        if let V::Name(name) = &f.kind
+            && !self.locals.contains_key(name)
+            && !self.module.visible.contains_key(name)
+            && let Some(call) = self.text_builtin(name, values, span)?
+        {
+            return Ok(call);
         }
         if let V::Name(name) = &f.kind
             && matches!(name.as_str(), "parse_int" | "parse_f64")

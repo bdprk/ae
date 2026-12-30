@@ -68,19 +68,38 @@ pub(super) fn dispatch(host: &mut BuiltinHost, call: HostCall<'_>) -> Result<Mir
         }
         "trim" => Ok(MirValue::String(
             as_str(block, need(block, &args, 0, name)?)?
-                .trim()
+                .trim_matches(|c: char| c == ' ' || ('\t'..='\r').contains(&c))
                 .to_string(),
         )),
         "replace" => {
             let s = as_str(block, need(block, &args, 0, name)?)?;
             let from = as_str(block, need(block, &args, 1, name)?)?;
             let to = as_str(block, need(block, &args, 2, name)?)?;
+            if from.is_empty() {
+                return Err(MirEvalError::Trap { block, message: "empty separator".into() });
+            }
             Ok(MirValue::String(s.replace(&from, &to)))
         }
         "repeat" => {
             let s = as_str(block, need(block, &args, 0, name)?)?;
-            let n = as_int(block, need(block, &args, 1, name)?)?.max(0) as usize;
-            Ok(MirValue::String(s.repeat(n)))
+            let count = as_int(block, need(block, &args, 1, name)?)?;
+            let trap = |message: &str| MirEvalError::Trap { block, message: message.into() };
+            if count < 0 {
+                return Err(trap("negative repeat count"));
+            }
+            if s.is_empty() || count == 0 {
+                return Ok(MirValue::String(String::new()));
+            }
+            let size = i64::try_from(count).ok()
+                .and_then(|n| n.checked_mul(s.len() as i64))
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or_else(|| trap("string too long"))?;
+            let mut out = String::new();
+            out.try_reserve_exact(size).map_err(|_| trap("out of memory"))?;
+            for _ in 0..count {
+                out.push_str(&s);
+            }
+            Ok(MirValue::String(out))
         }
         "join" => join_vec(block, &args),
         "split" | "lines" => split_str(block, name, &args),

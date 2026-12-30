@@ -143,8 +143,11 @@ pub(super) fn dispatch(
         "saturating_add" | "saturating_sub" | "saturating_mul" => super::math::saturate(block, name, args),
         "utf8_prefix" => {
             let text = as_str(block, need(block, args, 0, name)?)?;
-            let n = as_int(block, need(block, args, 1, name)?)?.max(0) as usize;
-            Ok(MirValue::String(text.chars().take(n).collect()))
+            let n = as_int(block, need(block, args, 1, name)?)?;
+            if n < 0 {
+                return Err(MirEvalError::Trap { block, message: "character index out of bounds".into() });
+            }
+            Ok(MirValue::String(text.chars().take(n as usize).collect()))
         }
         "count_lines_with" => {
             let text = as_str(block, need(block, args, 0, name)?)?;

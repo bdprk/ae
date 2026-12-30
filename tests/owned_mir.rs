@@ -1051,6 +1051,67 @@ fn trait_impl_must_belong_to_the_trait_or_type_module() {
 }
 
 #[test]
+fn owned_text_builtins_read_strings_and_views_across_backends() {
+    let bodies = compile(
+        r#"
+        fn main() {
+            print(trim(" 　x　 "));
+            let text = trim("  abc  ");
+            let part = slice_view(text, 0, 2);
+            assert(contains(text, part));
+            assert(starts_with(text, "a"));
+            assert(ends_with(text, "c"));
+            print(replace(text, part, repeat("z", 2)));
+            print(slice(text, 1, 3));
+            print(utf8_len("é猫"));
+            print(utf8_prefix("é猫!", 2));
+            print(text);
+        }
+    "#,
+    );
+    verify_main_output("text_calls", &bodies, "　x　\nzzc\nbc\n2\né猫\nabc\n");
+}
+
+#[test]
+fn owned_text_builtins_report_runtime_errors_without_panicking() {
+    for (call, expected) in [
+        (r#"repeat("a", 0 - 1)"#, "negative repeat count"),
+        (r#"repeat("ab", 9223372036854775807)"#, "string too long"),
+        (r#"replace("abc", "", "x")"#, "empty separator"),
+        (
+            r#"utf8_prefix("abc", 0 - 1)"#,
+            "character index out of bounds",
+        ),
+    ] {
+        let bodies = compile(&format!("fn main() {{ print({call}); }}"));
+        let mut host = ae_mir::BuiltinHost::new(vec![]);
+        let err =
+            ae_mir::eval_module_with_host(&bodies, "main", &[], 1000, 20, &mut host).unwrap_err();
+        assert_eq!(err.to_string(), format!("ae:1:19: {expected}"));
+    }
+}
+
+#[test]
+fn owned_text_builtins_check_argument_positions_and_respect_shadowing() {
+    for (call, message) in [
+        ("contains(1, 2)", "argument 1"),
+        ("repeat(\"a\", true)", "argument 2"),
+        ("slice(\"abc\", 0, false)", "argument 3"),
+        ("replace(\"a\", \"b\")", "expects 3 arguments"),
+    ] {
+        let src = format!("fn main() {{ print({call}); }}");
+        let err = compile_owned_source("text.ae", &src, None).unwrap_err();
+        assert!(err.contains(message), "{err}");
+    }
+    let bodies =
+        compile("fn trim(n: i64) -> i64 { return n; } fn answer() -> i64 { return trim(42); }");
+    assert!(matches!(
+        ae_mir::eval_module(&bodies, "answer", &[]),
+        Ok(V::Int(42, _))
+    ));
+}
+
+#[test]
 fn string_intrinsics_borrow_for_comparisons_and_move_for_concat() {
     let bodies = compile(
         r#"
