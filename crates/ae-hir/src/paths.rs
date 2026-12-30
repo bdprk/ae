@@ -1,7 +1,7 @@
 //! File-relative and standard-library resolution shared by the resolver and driver.
 use std::path::{Path, PathBuf};
 
-fn local_std_root(start: &Path) -> Option<PathBuf> {
+pub(crate) fn local_std_root(start: &Path) -> Option<PathBuf> {
     let mut current = Some(start);
     for _ in 0..8 {
         let dir = current?;
@@ -24,7 +24,7 @@ fn local_std_root(start: &Path) -> Option<PathBuf> {
 /// running compiler binary, then the current working tree as a development
 /// fallback. A compiler shipped as `<prefix>/bin/ae` finds
 /// `<prefix>/std/core`; a checkout build under `_cache/...` finds `ae/std/core`.
-fn standard_library_roots() -> Vec<PathBuf> {
+pub(crate) fn standard_library_roots() -> Vec<PathBuf> {
     static EXE_STD_ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     static CWD_STD_ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     let mut roots = Vec::with_capacity(2);

@@ -845,6 +845,49 @@ fn trait_errors_are_rejected_before_codegen() {
 }
 
 #[test]
+fn library_lowering_follows_private_calls_but_checks_user_modules_in_full() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("ae-library-items-{}", std::process::id()));
+    fs::create_dir_all(dir.join("std/core")).unwrap();
+    fs::write(dir.join("ae.toml"), "").unwrap();
+    let entry = dir.join("main.ae");
+    let lib = dir.join("std/core/sample.ae");
+    let user = dir.join("user.ae");
+    fs::write(&entry, r#"use "user.ae"; fn main() { print(answer()); }"#).unwrap();
+    fs::write(
+        &user,
+        r#"use "std/core/sample.ae"; pub fn answer() -> i64 { return outer(); }"#,
+    )
+    .unwrap();
+    fs::write(
+        &lib,
+        "fn unused() -> i64 { return false; }
+         fn inner() -> i64 { return 42; }
+         pub fn outer() -> i64 { return inner(); }",
+    )
+    .unwrap();
+    let compile =
+        || ae_compiler::compile_owned_path_with_imports(&entry, &ae_hir::PackageImports::new());
+    compile().unwrap();
+    let original = fs::read_to_string(&lib).unwrap();
+    fs::write(&lib, original.replace("return 42", "return false")).unwrap();
+    let error = compile().err().unwrap();
+    assert!(
+        error.contains("sample.ae:2:") && error.contains("return type must be i64"),
+        "{error}"
+    );
+    fs::write(&lib, original).unwrap();
+    let source = fs::read_to_string(&user).unwrap();
+    fs::write(&user, source + " fn uncalled() -> i64 { return false; }").unwrap();
+    let error = compile().err().unwrap();
+    assert!(
+        error.contains("user.ae:1:") && error.contains("return type must be i64"),
+        "{error}"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn standard_trait_and_receiver_fixtures_match_owned_interpreter_and_c() {
     use std::{fs, path::Path};
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/run");

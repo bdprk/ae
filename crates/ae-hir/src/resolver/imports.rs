@@ -135,6 +135,7 @@ pub fn lower_package(
     packages: &PackageImports,
 ) -> Result<Vec<crate::OwnedHirModule>, String> {
     let mut graph = load_tokenized_module(path, packages)?;
+    select_library_items(&mut graph);
     for frame in &mut graph {
         frame.loaded.module.file = frame.path.display().to_string();
     }
@@ -212,4 +213,96 @@ pub fn lower_package(
 
 pub fn resolve_loaded(module: &Module, imports: &[(String, Module)]) -> Resolution {
     resolve_with_imports(module, imports)
+}
+
+/// Index the parsed library before lowering bodies. Keep user modules complete,
+/// including unused private definitions. Identifier matching over-approximates
+/// reachability (shadowed names and overloads retain all candidates).
+fn select_library_items(graph: &mut [Frame]) {
+    use ae_syntax::Kind;
+    use std::collections::HashMap;
+    let Some(entry) = graph.last() else { return };
+    let roots: Vec<_> = crate::paths::local_std_root(&entry.canonical)
+        .into_iter()
+        .chain(crate::paths::standard_library_roots())
+        .filter_map(|p| p.canonicalize().ok())
+        .collect();
+    let mut candidates = HashMap::<&str, Vec<(usize, usize)>>::new();
+    let mut pending = Vec::new();
+    let mut library = Vec::new();
+    for (i, frame) in graph.iter().enumerate() {
+        let loaded = &frame.loaded;
+        if i + 1 < graph.len() && roots.iter().any(|root| frame.canonical.starts_with(root)) {
+            library.push(i);
+            for (j, decl) in loaded.module.declarations.iter().enumerate() {
+                candidates.entry(&decl.name).or_default().push((i, j));
+            }
+            // A trait method may be called directly without naming its trait.
+            for f in &loaded.module.functions {
+                if let Some(j) = f.impl_owner {
+                    if !matches!(
+                        loaded.module.declarations[j].kind,
+                        ae_syntax::declaration::DeclarationKind::Impl { target: Some(_) }
+                    ) {
+                        continue;
+                    }
+                    candidates
+                        .entry(&f.declaration.name)
+                        .or_default()
+                        .push((i, j));
+                }
+            }
+        } else {
+            pending.extend(loaded.tokens.iter().skip(loaded.body_start));
+        }
+    }
+    let mut live = HashSet::new();
+    while let Some(token) = pending.pop() {
+        let Kind::Ident(name) = &token.kind else {
+            continue;
+        };
+        let Some(items) = candidates.remove(name.as_str()) else {
+            continue;
+        };
+        for (i, j) in items {
+            if live.insert((i, j)) {
+                let loaded = &graph[i].loaded;
+                let span = &loaded.module.declarations[j].range;
+                let start = loaded.tokens.partition_point(|t| t.offset < span.start);
+                pending.extend(
+                    loaded.tokens[start..]
+                        .iter()
+                        .take_while(|t| t.offset < span.end),
+                );
+            }
+        }
+    }
+    for i in library {
+        let module = &mut graph[i].loaded.module;
+        let mut remap = vec![None; module.declarations.len()];
+        let mut starts = HashSet::new();
+        let mut next = 0;
+        module.declarations = module
+            .declarations
+            .drain(..)
+            .enumerate()
+            .filter_map(|(j, d)| {
+                if !live.contains(&(i, j)) {
+                    return None;
+                }
+                starts.insert(d.range.start);
+                remap[j] = Some(next);
+                next += 1;
+                Some(d)
+            })
+            .collect();
+        module.functions.retain_mut(|f| {
+            if let Some(j) = f.impl_owner {
+                f.impl_owner = remap[j];
+                f.impl_owner.is_some()
+            } else {
+                starts.contains(&f.declaration.range.start)
+            }
+        });
+    }
 }
