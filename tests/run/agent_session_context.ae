@@ -1,5 +1,5 @@
-use "std/std/agent.ae";
-use "std/std/fs.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/fs.ae";
 
 fn main() {
     let dir = ".ae-agent-session-ctx-" + to_string(now_ms());

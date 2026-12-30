@@ -2,7 +2,7 @@
 // tests/run/io_adapter.ae
 // The deterministic completion adapter: pending, out-of-order completion,
 // cancellation, a late completion, and the release-once retention oracle.
-use "../../std/core/io_adapter.ae";
+use "../../std/os/io.ae";
 
 fn main() {
     var io = FakeIo::new();

@@ -1,4 +1,4 @@
-use "../std/std/grid_2d.ae";
+use "../std/os/term.ae";
 
 fn main() {
     let g = grid_new(4, 3);

@@ -1,5 +1,5 @@
 // B10: drain helpers over both concrete readers.
-use "../../std/std/io/reader.ae";
+use "../../std/os/io.ae";
 
 fn main() {
     var first = reader_new("hello\nworld", 3, 8);

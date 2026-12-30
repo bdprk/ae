@@ -1,7 +1,7 @@
-use "../../std/core/rand.ae";
-use "../../std/core/uuid.ae";
-use "../../std/core/color.ae";
-use "../../std/core/stream.ae";
+use "../../std/core/num.ae";
+use "../../std/os/uuid.ae";
+use "../../std/core/str.ae";
+use "../../std/core/iter.ae";
 
 fn main() {
     let rng0 = rng_new(12345);

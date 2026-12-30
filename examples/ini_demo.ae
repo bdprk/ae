@@ -1,4 +1,4 @@
-use "../std/std/ini.ae";
+use "../std/os/ini.ae";
 
 fn main() {
     let cfg = "; global\napp = ae\n[server]\nhost = 0.0.0.0\nport = 8080\n[db]\nport = 5432\n";

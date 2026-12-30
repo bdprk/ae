@@ -1,7 +1,7 @@
 // Native TCP: a loopback echo server thread and one client round trip
 // through std/net/tcp.ae (M4.4 first rung). The listener asks the OS for an
 // ephemeral port; the client dials "localhost" on the port it reports.
-use "../std/net/tcp.ae";
+use "../std/os/net.ae";
 
 fn main() {
     let listener = tcp_bind(0);

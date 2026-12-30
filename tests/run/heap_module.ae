@@ -1,6 +1,6 @@
 // tests/run/heap_module.ae
 // Acceptance test for std/core/heap.ae across pure, --legacy, and interp.
-use "../../std/core/heap.ae";
+use "../../std/core/mem.ae";
 
 fn bool_str(b: bool) -> string {
     if b {

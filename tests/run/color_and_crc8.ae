@@ -1,8 +1,8 @@
 // tests/run/color_and_crc8.ae
 // Acceptance fixture for std/core/{color,crc8,bit_reader}.
 
-use "../../std/core/color.ae";
-use "../../std/core/crc.ae";
+use "../../std/core/str.ae";
+use "../../std/core/hash.ae";
 use "../../std/core/bits.ae";
 
 fn main() {

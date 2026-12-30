@@ -1,7 +1,7 @@
 // Frozen Edition 2026 corpus member; packaged from examples/base64_demo.ae
 // with the std import rewritten to the repository-relative `std/...` form.
 
-use "std/std/base64.ae";
+use "../../../../std/os/codec.ae";
 
 fn main() {
     assert(base64_encode("") == "");

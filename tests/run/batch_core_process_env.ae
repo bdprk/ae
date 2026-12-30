@@ -1,6 +1,6 @@
-use "../../std/std/exit_code.ae";
-use "../../std/core/clock_ticks.ae";
-use "../../std/std/pipe_state.ae";
+use "../../std/os/error.ae";
+use "../../std/core/time.ae";
+use "../../std/os/proc.ae";
 
 fn main() {
 

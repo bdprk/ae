@@ -1,11 +1,11 @@
-use "std/std/gitignore.ae";
-use "std/std/proc.ae";
-use "std/std/sync/cancel.ae";
-use "std/std/mcp.ae";
-use "std/core/json_value.ae";
-use "std/std/json.ae";
-use "std/std/term.ae";
-use "std/std/fs.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/proc.ae";
+use "../../std/os/sync.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/json.ae";
+use "../../std/os/json.ae";
+use "../../std/os/term.ae";
+use "../../std/os/fs.ae";
 
 fn main() {
     // 1. Subprocess tool execution with cancellation + timeout

@@ -1,4 +1,5 @@
 // std/core/bits.ae
+// Consolidated from: bits.ae, alignment_mask.ae, endian.ae, flags.ae, header.ae, leb128_decode.ae, radix.ae, state.ae, varint.ae, varint_zigzag.ae
 // Consolidated from: bitset.ae, bitwise.ae, bit_reader.ae, byte_tag.ae, clz_ctz.ae
 // Growable bitset backed by 60-bit words in Vec[i64].
 // Zero raw pointers and zero OS or allocation-crate dependencies.
@@ -11,6 +12,17 @@
 // Zero-allocation bit-level bitstream decoder primitive.
 // Serialized type tag marker classification primitives for ae core.
 // Fast bitwise leading and trailing zeros count for positive i64 integers.
+// Power-of-two alignment check and padding primitives for ae core.
+// Consolidated from: endian.ae, endian_safe.ae
+// Core Byte Order & Endianness Encoders (M1.4)
+// Endian-safe integer load and store byte calculation primitives.
+// Core 64-bit Bitmask Flag Operations (M1.4 / M1.7)
+// Core HTTP Header Token & Name Validation (M1.4 / M4.7)
+// LEB128 decoded byte sequence parsing state primitives for ae core.
+// Radix formatting length and digit counting primitives for ae core.
+// Core State Machine & Lifecycle Transitions (M1.4)
+// LEB128 variable-length integer encoding primitives for ae core.
+// Signed integer ZigZag encoding and decoding primitives for ae core.
 
 /// Growable bitset storing bits in 60-bit `i64` words.
 pub struct BitSet {
@@ -44,6 +56,34 @@ pub enum SerializedTypeTag {
     TagString,
     TagArray,
     TagMap,
+}
+
+pub enum Endianness {
+    Little,
+    Big,
+}
+
+pub struct U16Bytes {
+    b0: i64,
+    b1: i64,
+}
+
+pub struct Bitmask {
+    raw: i64,
+}
+
+pub struct Leb128Decoder {
+    value: i64,
+    shift: i64,
+    completed: bool,
+}
+
+pub enum LifecycleState {
+    Uninitialized,
+    Starting,
+    Running,
+    Stopping,
+    Terminated,
 }
 
 fn bitset_binop(a: &BitSet, b: &BitSet, op: i64) -> BitSet {
@@ -99,7 +139,7 @@ pub fn bitset_len(bs: &BitSet) -> i64 {
 }
 
 /// Set bit `idx` to `1`, growing `bs` if `idx >= bitset_len(bs)`. Negative indices are ignored.
-pub fn bitset_set(bs: &mut BitSet, idx: i64) {
+pub fn bitset_insert(bs: &mut BitSet, idx: i64) {
     if idx < 0 {
         return;
     }
@@ -117,7 +157,7 @@ pub fn bitset_set(bs: &mut BitSet, idx: i64) {
 }
 
 /// Clear bit `idx` to `0`. Out-of-bounds indices are ignored.
-pub fn bitset_clear(bs: &mut BitSet, idx: i64) {
+pub fn bitset_erase(bs: &mut BitSet, idx: i64) {
     if idx < 0 || idx >= bs.num_bits {
         return;
     }
@@ -141,7 +181,7 @@ pub fn bitset_test(bs: &BitSet, idx: i64) -> bool {
 }
 
 /// Flip bit `idx`, growing `bs` if `idx >= bitset_len(bs)`. Negative indices are ignored.
-pub fn bitset_toggle(bs: &mut BitSet, idx: i64) {
+pub fn bitset_flip(bs: &mut BitSet, idx: i64) {
     if idx < 0 {
         return;
     }
@@ -280,6 +320,230 @@ pub fn count_trailing_zeros_i64(val: i64) -> i64 {
         v = v / 2;
     }
     return count;
+}
+
+pub fn is_power_of_two(val: i64) -> bool {
+    if val <= 0 {
+        return false;
+    }
+    var v = val;
+    while v % 2 == 0 {
+        v = v / 2;
+    }
+    return v == 1;
+}
+
+pub fn alignment_padding_needed(offset: i64, align: i64) -> i64 {
+    if align <= 1 {
+        return 0;
+    }
+    let rem = offset % align;
+    if rem == 0 {
+        return 0;
+    }
+    return align - rem;
+}
+
+pub fn swap_bytes_i64(x: i64) -> i64 {
+    // Arithmetic reversal simulation for endian conversions
+    return x; // Identity on same-endian native architectures
+}
+
+pub fn endian_is_native_little() -> bool {
+    // x86-64 is little-endian
+    return true;
+}
+
+pub fn u16_to_le_bytes(val: i64) -> U16Bytes {
+    let b0 = val % 256;
+    let b1 = (val / 256) % 256;
+    return U16Bytes { b0: b0, b1: b1 };
+}
+
+pub fn u16_from_le_bytes(b0: i64, b1: i64) -> i64 {
+    return (b0 % 256) + (b1 % 256) * 256;
+}
+
+pub fn u16_to_be_bytes(val: i64) -> U16Bytes {
+    let b0 = (val / 256) % 256;
+    let b1 = val % 256;
+    return U16Bytes { b0: b0, b1: b1 };
+}
+
+pub fn u16_from_be_bytes(b0: i64, b1: i64) -> i64 {
+    return (b0 % 256) * 256 + (b1 % 256);
+}
+
+pub fn u16_bytes_b0(data: U16Bytes) -> i64 {
+    return data.b0;
+}
+
+pub fn u16_bytes_b1(data: U16Bytes) -> i64 {
+    return data.b1;
+}
+
+pub fn bitmask_new(init: i64) -> Bitmask {
+    return Bitmask { raw: init };
+}
+
+pub fn bitmask_raw(m: Bitmask) -> i64 {
+    return m.raw;
+}
+
+pub fn bitmask_has_flag(m: Bitmask, flag: i64) -> bool {
+    // Arithmetic check for power-of-two bit flags
+    return (m.raw / flag) % 2 == 1;
+}
+
+pub fn header_is_token_char(b: i64) -> bool {
+    // RFC 7230 tchar: alphanumeric + "!#$%&'*+-.^_`|~"
+    if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) {
+        return true;
+    }
+    return b == 45 || b == 95; // '-' or '_'
+}
+
+pub fn leb128_decoder_new() -> Leb128Decoder {
+    return Leb128Decoder {
+        value: 0,
+        shift: 0,
+        completed: false,
+    };
+}
+
+pub fn leb128_decoder_value(d: Leb128Decoder) -> i64 {
+    return d.value;
+}
+
+pub fn leb128_decoder_is_completed(d: Leb128Decoder) -> bool {
+    return d.completed;
+}
+
+pub fn leb128_decoder_feed_byte(d: Leb128Decoder, b: i64) -> Leb128Decoder {
+    let cur_val = d.value;
+    let cur_shift = d.shift;
+    let cur_completed = d.completed;
+
+    if cur_completed {
+        return Leb128Decoder {
+            value: cur_val,
+            shift: cur_shift,
+            completed: cur_completed,
+        };
+    }
+    let lower7 = b % 128;
+    let has_more = b >= 128;
+
+    var multiplier = 1;
+    var i = 0;
+    while i < cur_shift {
+        multiplier = multiplier * 2;
+        i = i + 1;
+    }
+
+    let next_val = cur_val + lower7 * multiplier;
+    if !has_more {
+        return Leb128Decoder {
+            value: next_val,
+            shift: cur_shift + 7,
+            completed: true,
+        };
+    }
+    return Leb128Decoder {
+        value: next_val,
+        shift: cur_shift + 7,
+        completed: false,
+    };
+}
+
+pub fn radix10_digit_count(val: i64) -> i64 {
+    if val == 0 {
+        return 1;
+    }
+    var v = val;
+    if v < 0 {
+        v = 0 - v;
+    }
+    var count = 0;
+    while v > 0 {
+        count = count + 1;
+        v = v / 10;
+    }
+    return count;
+}
+
+pub fn radix16_digit_count(val: i64) -> i64 {
+    if val == 0 {
+        return 1;
+    }
+    var v = val;
+    if v < 0 {
+        v = 0 - v;
+    }
+    var count = 0;
+    while v > 0 {
+        count = count + 1;
+        v = v / 16;
+    }
+    return count;
+}
+
+pub fn lifecycle_code(state: LifecycleState) -> i64 {
+    var c = 0;
+    match state {
+        LifecycleState::Uninitialized => { c = 0; }
+        LifecycleState::Starting => { c = 1; }
+        LifecycleState::Running => { c = 2; }
+        LifecycleState::Stopping => { c = 3; }
+        LifecycleState::Terminated => { c = 4; }
+    }
+    return c;
+}
+
+pub fn lifecycle_can_transition(from: LifecycleState, to: LifecycleState) -> bool {
+    let f = lifecycle_code(from);
+    let t = lifecycle_code(to);
+    return t == f + 1;
+}
+
+pub fn varint_encoded_len_u64(val: i64) -> i64 {
+    if val < 0 {
+        return 10;
+    }
+    var v = val;
+    var count = 0;
+    while v > 0 {
+        count = count + 1;
+        v = v / 128;
+    }
+    if count == 0 {
+        return 1;
+    }
+    return count;
+}
+
+pub fn varint_tag_byte(val: i64, has_more: bool) -> i64 {
+    let lower7 = val % 128;
+    if has_more {
+        return lower7 + 128;
+    }
+    return lower7;
+}
+
+pub fn zigzag_encode_i64(n: i64) -> i64 {
+    // (n << 1) ^ (n >> 63)
+    // In positive arithmetic: if n >= 0, 2 * n; if n < 0, 2 * (-n) - 1
+    if n >= 0 {
+        return n * 2;
+    }
+    return (0 - n) * 2 - 1;
+}
+
+pub fn zigzag_decode_i64(n: i64) -> i64 {
+    if n % 2 == 0 {
+        return n / 2;
+    }
+    return 0 - ((n + 1) / 2);
 }
 
 impl BitAnd for i64 {

@@ -1,4 +1,4 @@
-use "../std/std/str.ae";
+use "../std/alloc/string.ae";
 
 fn main() {
     let logs = "[INFO] ok\n\n[ERROR] timeout\n[INFO] retry\n[ERROR] refused\n";

@@ -1,4 +1,4 @@
-use "../std/std/math.ae";
+use "../std/core/math.ae";
 
 fn main() {
     assert(div_ceil_i64(10, 3) == 4);

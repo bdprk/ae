@@ -1,0 +1,334 @@
+// std/os/fmt.ae
+// Consolidated from: fmt.ae, size_fmt.ae
+// Pure byte-size parser (`4KB`, `2MB`, `1GB`) and human-readable formatter.
+
+// std/std/fmt.ae
+// Hosted formatting helpers (P4.4): integer bases, padding and digit grouping,
+// built from the byte/slice primitives. `to_string` covers decimal; these fill
+// the other spellings a caller reaches for when writing a report or a file.
+
+fn fmt_digit(uppercase: bool, value: i64) -> string {
+    let lower = "0123456789abcdef";
+    let upper = "0123456789ABCDEF";
+    if uppercase {
+        return slice(upper, value, value + 1);
+    }
+    return slice(lower, value, value + 1);
+}
+
+fn fmt_repeat(text: &string, count: i64) -> string {
+    var out = "";
+    var at = 0;
+    while at < count {
+        out += text;
+        at = at + 1;
+    }
+    return out;
+}
+
+// Hexadecimal. A negative value renders its full 64-bit two's complement (16
+// digits); `width` is a minimum, and a wider minimum pads with zeros.
+pub fn hex_i64(value: i64, width: i64) -> string {
+    var digits = 1;
+    if value < 0 {
+        digits = 16;
+    } else {
+        var probe = value;
+        while probe >= 16 && digits < 16 {
+            probe = probe / 16;
+            digits = digits + 1;
+        }
+    }
+    if width > digits {
+        digits = width;
+    }
+    if digits > 16 {
+        digits = 16;
+    }
+    var out = "";
+    var at = digits - 1;
+    while at >= 0 {
+        let nibble = (value >> (at * 4)) & 15;
+        let grown = out + fmt_digit(false, nibble);
+        out = grown;
+        at = at - 1;
+    }
+    return out;
+}
+
+// Upper-case hexadecimal, for the spellings a hash or dump uses.
+pub fn hex_i64_upper(value: i64, width: i64) -> string {
+    let lower = hex_i64(value, width);
+    return upper_ascii(lower);
+}
+
+fn upper_ascii(text: &string) -> string {
+    // ASCII only: the hex/octal/binary output this module feeds it is ASCII.
+    let lower = "abcdefghijklmnopqrstuvwxyz";
+    let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    var out = "";
+    var at = 0;
+    while at < len(text) {
+        let piece = slice(text, at, at + 1);
+        var found = -1;
+        var probe = 0;
+        while probe < 26 {
+            if slice(lower, probe, probe + 1) == piece {
+                found = probe;
+                probe = 26;
+            } else {
+                probe = probe + 1;
+            }
+        }
+        if found >= 0 {
+            let grown = out + slice(upper, found, found + 1);
+            out = grown;
+        } else {
+            let grown = out + piece;
+            out = grown;
+        }
+        at = at + 1;
+    }
+    return out;
+}
+
+// Binary, 1 or 64 bits. Negative values render the full two's complement.
+pub fn bin_i64(value: i64, width: i64) -> string {
+    var digits = 1;
+    if value < 0 {
+        digits = 64;
+    } else {
+        var probe = value;
+        while probe >= 2 && digits < 64 {
+            probe = probe / 2;
+            digits = digits + 1;
+        }
+    }
+    if width > digits {
+        digits = width;
+    }
+    if digits > 64 {
+        digits = 64;
+    }
+    var out = "";
+    var at = digits - 1;
+    while at >= 0 {
+        let bit = (value >> at) & 1;
+        if bit == 1 {
+            let grown = out + "1";
+            out = grown;
+        } else {
+            let grown = out + "0";
+            out = grown;
+        }
+        at = at - 1;
+    }
+    return out;
+}
+
+// Octal, 1 to 22 digits (22 octal digits cover 64 bits).
+pub fn oct_i64(value: i64, width: i64) -> string {
+    var digits = 1;
+    if value < 0 {
+        digits = 22;
+    } else {
+        var probe = value;
+        while probe >= 8 && digits < 22 {
+            probe = probe / 8;
+            digits = digits + 1;
+        }
+    }
+    if width > digits {
+        digits = width;
+    }
+    if digits > 22 {
+        digits = 22;
+    }
+    var out = "";
+    var at = digits - 1;
+    while at >= 0 {
+        let group = (value >> (at * 3)) & 7;
+        let grown = out + fmt_digit(false, group);
+        out = grown;
+        at = at - 1;
+    }
+    return out;
+}
+
+// Pad on the left with `fill` until the text reaches `width` bytes (stopping
+// before overshooting `width` when `fill` is multi-byte). A text already at
+// least that wide is returned unchanged.
+pub fn pad_left(text: &string, width: i64, fill: &string) -> string {
+    if len(fill) == 0 || len(text) >= width {
+        // A borrowed parameter is a view, not an owned string: copy it so the
+        // caller gets the owned result the signature promises.
+        return slice(text, 0, len(text));
+    }
+    let repeats = (width - len(text)) / len(fill);
+    return fmt_repeat(fill, repeats) + text;
+}
+
+pub fn pad_right(text: &string, width: i64, fill: &string) -> string {
+    if len(fill) == 0 || len(text) >= width {
+        return slice(text, 0, len(text));
+    }
+    let repeats = (width - len(text)) / len(fill);
+    return text + fmt_repeat(fill, repeats);
+}
+
+// Decimal with `_` grouping every three digits ("1_234_567"). The sign stays
+// attached to the first group.
+pub fn grouped_i64(value: i64) -> string {
+    let digits = to_string(value);
+    var sign = "";
+    var body = "";
+    if slice(digits, 0, 1) == "-" {
+        sign = "-";
+        body = slice(digits, 1, len(digits));
+    } else {
+        // The digits move into the body only after the sign check read them.
+        body = digits;
+    }
+    var out = "";
+    let total = len(body);
+    var at = 0;
+    while at < total {
+        if at > 0 && (total - at) % 3 == 0 {
+            let grown = out + "_";
+            out = grown;
+        }
+        let grown = out + slice(body, at, at + 1);
+        out = grown;
+        at = at + 1;
+    }
+    return sign + out;
+}
+
+// Pure integer formatting helpers (`format_thousands`, `format_pct`).
+
+/// Format `n` with ASCII comma thousands separators (`1234567` -> `"1,234,567"`).
+#[stable]
+pub fn format_thousands(n: i64) -> string {
+    var neg = false;
+    var x = n;
+    if x < 0 {
+        neg = true;
+        x = -x;
+    }
+    let s = to_string(x);
+    let len_s = len(s);
+    var out = "";
+    if neg { out += "-"; }
+    var i: i64 = 0;
+    while i < len_s {
+        if i > 0 && (len_s - i) % 3 == 0 {
+            out += ",";
+        }
+        out += to_string(slice(s, i, i + 1));
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Format integer percentage `"75%"` for `part / total` (`total <= 0` -> `"0%"`).
+#[stable]
+pub fn format_pct(part: i64, total: i64) -> string {
+    if total <= 0 { return "0%"; }
+    var out = to_string((part * 100) / total);
+    out += "%";
+    return out;
+}
+
+/// Format `n` with its English ordinal suffix (`1st`, `2nd`, `3rd`, `4th`,
+/// `11th`, `21st`, ...).
+#[stable]
+pub fn format_ordinal_i64(n: i64) -> string {
+    var value = n;
+    if value < 0 {
+        value = -value;
+    }
+    let last_two = value % 100;
+    let last = value % 10;
+    var suffix = "th";
+    if last_two < 11 || last_two > 13 {
+        if last == 1 {
+            suffix = "st";
+        } else if last == 2 {
+            suffix = "nd";
+        } else if last == 3 {
+            suffix = "rd";
+        }
+    }
+    return to_string(n) + suffix;
+}
+
+/// Parse a byte-size string with optional binary unit (`B`, `KB`, `MB`, `GB`).
+#[stable]
+pub fn parse_byte_size(text: &string) -> IntResult {
+    let s = to_string(trim(text));
+    let n = len(s);
+    if n == 0 { return IntResult::Err("invalid size"); }
+    if n >= 3 && (ends_with(s, "GB") || ends_with(s, "gb")) {
+        match parse_int(slice(s, 0, n - 2)) {
+            IntResult::Ok(v) => {
+                if v < 0 { return IntResult::Err("invalid size"); }
+                return IntResult::Ok(v * 1073741824);
+            }
+            IntResult::Err(_) => { return IntResult::Err("invalid size"); }
+        }
+    }
+    if n >= 3 && (ends_with(s, "MB") || ends_with(s, "mb")) {
+        match parse_int(slice(s, 0, n - 2)) {
+            IntResult::Ok(v) => {
+                if v < 0 { return IntResult::Err("invalid size"); }
+                return IntResult::Ok(v * 1048576);
+            }
+            IntResult::Err(_) => { return IntResult::Err("invalid size"); }
+        }
+    }
+    if n >= 3 && (ends_with(s, "KB") || ends_with(s, "kb")) {
+        match parse_int(slice(s, 0, n - 2)) {
+            IntResult::Ok(v) => {
+                if v < 0 { return IntResult::Err("invalid size"); }
+                return IntResult::Ok(v * 1024);
+            }
+            IntResult::Err(_) => { return IntResult::Err("invalid size"); }
+        }
+    }
+    if n >= 2 && (ends_with(s, "B") || ends_with(s, "b")) {
+        return parse_int(slice(s, 0, n - 1));
+    }
+    return parse_int(s);
+}
+
+/// Format a byte count with binary unit suffix (`B`, `KB`, `MB`, `GB`).
+#[stable]
+pub fn format_byte_size(n: i64) -> string {
+    if n >= 1073741824 {
+        var out = to_string(n / 1073741824);
+        out += " GB";
+        return out;
+    }
+    if n >= 1048576 {
+        var out = to_string(n / 1048576);
+        out += " MB";
+        return out;
+    }
+    if n >= 1024 {
+        var out = to_string(n / 1024);
+        out += " KB";
+        return out;
+    }
+    var out = to_string(n);
+    out += " B";
+    return out;
+}
+
+/// `parse_byte_size` with a fallback for malformed input.
+#[stable]
+pub fn parse_byte_size_or(text: &string, fallback: i64) -> i64 {
+    match parse_byte_size(text) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return fallback; }
+    }
+}

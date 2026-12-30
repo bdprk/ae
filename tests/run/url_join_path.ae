@@ -1,4 +1,4 @@
-use "std/std/url.ae";
+use "../../std/os/codec.ae";
 
 fn main() {
     print(url_join_path("/", "/v1/chat/completions"));

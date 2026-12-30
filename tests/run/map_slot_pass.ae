@@ -1,4 +1,4 @@
-use "../../std/alloc/bridge.ae";
+use "../../std/alloc/allocator.ae";
 
 fn total(m: &map[string, i64]) -> i64 {
     var t = 0;

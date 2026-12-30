@@ -1,7 +1,7 @@
 // covers: R:bytes.std-surface
 // D2/B5: Bytes construction/slicing and the UTF-8-checked read face.
 use "../../std/alloc/bytes.ae";
-use "../../std/std/fs.ae";
+use "../../std/os/fs.ae";
 
 fn main() {
     let b: Bytes = bytes_from_text("hello");

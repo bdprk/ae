@@ -1,5 +1,5 @@
-use "std/std/mcp.ae";
-use "../../std/std/sync/cancel.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/sync.ae";
 
 fn main() {
     var client = mcp_http_new("127.0.0.1", 1, false, "/mcp", "");

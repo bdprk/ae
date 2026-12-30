@@ -1,5 +1,5 @@
-use "../../std/core/error.ae";
-use "../../std/std/io.ae";
+use "../../std/os/error.ae";
+use "../../std/os/io.ae";
 
 fn report_code[E: Error](err: E) -> i64 {
     return code(err);

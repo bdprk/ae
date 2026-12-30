@@ -1,4 +1,4 @@
-use "std/core/json_value.ae";
+use "../../std/os/json.ae";
 
 fn main() {
     let text = "{\"name\":\"ae\",\"n\":3,\"ok\":true,\"items\":[1,2.5,null],\"nested\":{\"k\":\"v\"}}";

@@ -1,7 +1,7 @@
-use "../../std/core/text.ae";
-use "../../std/core/text.ae";
-use "../../std/core/crc.ae";
-use "../../std/core/crc.ae";
+use "../../std/core/str.ae";
+use "../../std/core/str.ae";
+use "../../std/core/hash.ae";
+use "../../std/core/hash.ae";
 
 fn main() {
     assert(base64_encoded_len(1) == 4);

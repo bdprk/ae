@@ -1,5 +1,5 @@
-use "std/std/tool.ae";
-use "std/std/fs.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/fs.ae";
 
 fn main() {
     let d1 = policy_check_write_path("/workspace_evil/file", "/workspace");

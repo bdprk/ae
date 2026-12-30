@@ -1,6 +1,6 @@
 // tests/run/log_module.ae
 // Acceptance test for std/std/log.ae across legacy, --pure, and --interp.
-use "../../std/std/log.ae";
+use "../../std/os/log.ae";
 
 fn main() {
     print(log_level_name(LogLevel::Debug));

@@ -1,7 +1,7 @@
 // tests/run/sync_once.ae
 // S4.2: the Once surface over the shared cell + OS mutex: the initializer
 // runs at most once per Once value.
-use "../../std/std/sync/once.ae";
+use "../../std/os/sync.ae";
 
 fn initialize() {
     print("init");

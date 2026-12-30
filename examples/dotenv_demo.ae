@@ -1,4 +1,4 @@
-use "../std/std/dotenv.ae";
+use "../std/os/toml.ae";
 
 fn main() {
     let sample = "# Database config\nHOST=localhost\nPORT=\"5432\"\nexport MODE='prod'\nHOST=127.0.0.1\n";

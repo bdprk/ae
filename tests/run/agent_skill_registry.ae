@@ -1,5 +1,5 @@
-use "std/std/agent.ae";
-use "std/std/fs.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/fs.ae";
 
 fn write_ok(path: &string, text: &string) -> bool {
     match write_text(path, text) {

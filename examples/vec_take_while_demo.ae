@@ -1,4 +1,4 @@
-use "../std/std/vec.ae";
+use "../std/alloc/vec.ae";
 
 fn is_positive(x: i64) -> bool {
     return x > 0;

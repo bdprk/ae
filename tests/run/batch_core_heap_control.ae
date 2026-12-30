@@ -1,7 +1,7 @@
-use "../../std/core/cell.ae";
-use "../../std/core/cell.ae";
-use "../../std/core/builder_cap.ae";
-use "../../std/core/cell.ae";
+use "../../std/core/collections.ae";
+use "../../std/core/collections.ae";
+use "../../std/core/collections.ae";
+use "../../std/core/collections.ae";
 
 fn main() {
     let cow0 = cow_state_borrowed();

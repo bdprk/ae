@@ -1,4 +1,4 @@
-use "../std/std/env.ae";
+use "../std/os/env.ae";
 
 fn main() {
     assert(parse_bool_or("true", false));

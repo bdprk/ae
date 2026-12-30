@@ -1,4 +1,4 @@
-use "../std/std/diff_lines.ae";
+use "../std/os/term.ae";
 
 fn main() {
     let a = "line1\nline2\nline3\n";

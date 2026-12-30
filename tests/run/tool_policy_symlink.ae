@@ -1,6 +1,6 @@
-use "std/std/agent.ae";
-use "std/std/fs.ae";
-use "std/std/tool.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/fs.ae";
+use "../../std/os/tool.ae";
 
 fn main() {
     let stamp = to_string(now_ms());

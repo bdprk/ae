@@ -1,8 +1,8 @@
 // tests/run/http_client.ae
 // HTTP/1.1 client: Content-Length, chunked and connection-close framing, and
 // the header lookup. The server is a thread on an ephemeral loopback port.
-use "../../std/net/tcp.ae";
-use "../../std/net/http.ae";
+use "../../std/os/net.ae";
+use "../../std/os/net.ae";
 
 fn main() {
     let listener = tcp_bind(0);

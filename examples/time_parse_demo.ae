@@ -1,4 +1,4 @@
-use "../std/std/time.ae";
+use "../std/core/time.ae";
 
 fn main() {
     match parse_hms("01:02:03") {

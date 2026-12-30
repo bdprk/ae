@@ -1,4 +1,4 @@
-use "../std/std/http.ae";
+use "../std/os/net.ae";
 
 fn main() {
     let header = "session=abc123; theme=dark; lang=zh-CN";

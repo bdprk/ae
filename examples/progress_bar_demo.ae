@@ -1,4 +1,4 @@
-use "../std/std/progress_bar.ae";
+use "../std/os/term.ae";
 
 fn main() {
     assert(format_progress_bar(0, 10, 10) == "[..........] 0%");

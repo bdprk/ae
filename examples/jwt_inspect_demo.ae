@@ -1,4 +1,4 @@
-use "../std/std/jwt_inspect.ae";
+use "../std/os/tool.ae";
 
 fn main() {
     let tok = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig123";

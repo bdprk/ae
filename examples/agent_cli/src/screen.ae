@@ -3,9 +3,9 @@
 // value owned by `main` holds all terminal and transcript state; this module
 // declares no globals.
 
-use "std/std/agent.ae";
-use "std/std/str.ae";
-use "std/std/term.ae";
+use "../../../std/os/tool.ae";
+use "../../../std/alloc/string.ae";
+use "../../../std/os/term.ae";
 
 pub struct AgentCliScreen {
     enabled: bool,

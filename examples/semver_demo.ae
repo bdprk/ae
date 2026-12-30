@@ -1,4 +1,4 @@
-use "../std/std/semver.ae";
+use "../std/os/codec.ae";
 
 fn main() {
     let v1 = semver_parse("v1.2.3");

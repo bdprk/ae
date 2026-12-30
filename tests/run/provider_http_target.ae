@@ -1,6 +1,6 @@
-use "std/net/tcp.ae";
-use "std/std/provider.ae";
-use "std/std/sync/cancel.ae";
+use "../../std/os/net.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/sync.ae";
 
 fn main() {
     let listener = tcp_bind(0);

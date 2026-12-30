@@ -2,7 +2,7 @@
 // here (a fixture that blocks on a terminal is not a fixture); the line and
 // split views plus the write helpers are what the surface adds, and they are
 // deterministic.
-use "../../std/std/io.ae";
+use "../../std/os/io.ae";
 
 fn body() -> i64 {
     write_line("io module");

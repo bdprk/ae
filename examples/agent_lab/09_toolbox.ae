@@ -1,6 +1,6 @@
-use "std/std/agent.ae";
-use "std/std/fs.ae";
-use "std/core/fmt.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/fs.ae";
+use "../../std/core/fmt.ae";
 
 fn main() {
     let root = ".ae-lab09-" + to_string(now_ms());

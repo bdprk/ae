@@ -1,6 +1,6 @@
-use "../../std/std/event_loop.ae";
-use "../../std/std/term.ae";
-use "../../std/std/sync/cancel.ae";
+use "../../std/os/net.ae";
+use "../../std/os/term.ae";
+use "../../std/os/sync.ae";
 
 fn esc() -> string {
     return to_string(27 as u32 as char);

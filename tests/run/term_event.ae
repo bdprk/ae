@@ -1,5 +1,5 @@
-use "../../std/std/term.ae";
-use "../../std/std/base64.ae";
+use "../../std/os/term.ae";
+use "../../std/os/codec.ae";
 
 fn b(value: bool) -> string {
     if value { return "true"; }

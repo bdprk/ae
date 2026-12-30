@@ -1,5 +1,5 @@
-use "std/net/tcp.ae";
-use "std/net/http.ae";
+use "../../std/os/net.ae";
+use "../../std/os/net.ae";
 
 fn main() {
     let listener = tcp_bind(0);

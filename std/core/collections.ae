@@ -1,4 +1,5 @@
 // std/core/collections.ae
+// Consolidated from: collections.ae, buffer.ae, builder_cap.ae, cell.ae, counter.ae, cursor.ae, lru.ae, map_utils.ae, metric.ae, slot_map.ae, vec_utils.ae
 // Consolidated from: graph.ae, trie.ae, disjoint_set.ae, interval.ae, matrix.ae, deque.ae, priority_queue.ae, sparse_table.ae, segment_tree.ae, fenwick.ae, search.ae, queue.ae, stack.ae, ring.ae, sort.ae, priority.ae, list.ae, tuple.ae, slice.ae
 // Safe flat-vector adjacency-list graph over 0..n integer nodes.
 // Zero raw pointers and zero OS or allocation-crate dependencies.
@@ -21,6 +22,25 @@
 // Core Intrusive Linked List and Node primitives (M1.4 / M1.10)
 // Core Pair and Tuple Abstractions (M1.4 / M1.10)
 // Core Slice[T] contiguous view specification (M1.4 / M1.10)
+// Core Fixed Sized Array Buffer Primitives (M1.4 / M1.10)
+// Dynamic string and vector builder capacity growth calculation primitive.
+// Consolidated from: ref.ae, clone.ae, cow_state.ae, rc_header.ae, uninit_guard.ae, cell.ae
+// Core Reference Counter State (M1.4 / M2.4)
+// Core Clone & Copy Trait Specification (M1.7)
+// Copy-On-Write (COW) buffer ownership state tracking primitive.
+// Reference count control block header primitive for ae allocators.
+// Uninitialized heap memory slot state guard primitive for ae allocators.
+// Core Cell & Interior Mutability Primitives (M1.4 / M2.5)
+// Saturating non-negative event counter primitive for ae core.
+// Linear buffer read/write position cursor primitive for ae core.
+// Bounded-capacity LRU cache mapping string -> string.
+// Read-only map lookups with a caller-supplied default; the map stays owned
+// by the caller and the result is a plain value (or a fresh owned string).
+// Core Telemetry & Metric Gauges (M1.4 / M3.3)
+// SlotMap generational index state primitive for ae core.
+// Read-only helpers over borrowed vectors. Every function takes a borrowed
+// view, so callers keep ownership of the storage; results are plain values,
+// Options, or fresh owned vectors.
 
 /// Directed adjacency-list graph over `0..n` integer nodes backed by flat vectors.
 pub struct Graph {
@@ -147,6 +167,76 @@ pub struct Pair[A, B] {
 pub struct SliceView[T] {
     len: i64,
 }
+
+pub struct FixedBuffer {
+    capacity: i64,
+    size: i64,
+}
+
+pub struct RefCount {
+    strong: i64,
+    weak: i64,
+}
+
+pub trait Clone {
+    fn clone(x: T) -> T;
+}
+
+pub struct CowState {
+    is_owned: bool,
+    version: i64,
+}
+
+pub struct RcHeader {
+    strong_count: i64,
+    weak_count: i64,
+}
+
+pub enum SlotInitState {
+    Uninitialized,
+    Initialized,
+    MovedOut,
+}
+
+pub struct Cell[T] {
+    value: T,
+}
+
+pub struct EventCounter {
+    total: i64,
+    errors: i64,
+}
+
+pub struct BufferCursor {
+    pos: i64,
+    limit: i64,
+}
+
+/// Bounded-capacity least-recently-used (LRU) cache mapping `string` to `string`.
+/// Entries are ordered from most-recently-used (index 0) to least-recently-used.
+pub struct LruCache {
+    keys: Vec[string],
+    vals: Vec[string],
+    cap: i64,
+}
+
+// Which aggregate a value scan computes. A typed enum keeps the mode
+// explicit instead of passing a boolean (docs/code-style.md).
+enum ValueScan { Total, Least, Greatest }
+
+pub struct CounterGauge {
+    count: i64,
+    peak: i64,
+}
+
+pub struct GenerationalSlot {
+    index: i64,
+    generation: i64,
+}
+
+// Which end of an ordered scan a wrapper keeps. A typed enum keeps the mode
+// explicit instead of passing a boolean (docs/code-style.md).
+enum Extremum { Least, Greatest }
 
 /// Create an empty `Graph` with `node_count` nodes (`0..node_count`, clamped to >= 0).
 pub fn graph_new(node_count: i64) -> Graph {
@@ -1603,4 +1693,806 @@ pub fn slice_len[T](s: SliceView[T]) -> i64 {
 
 pub fn slice_is_empty[T](s: SliceView[T]) -> bool {
     return s.len == 0;
+}
+
+pub fn buffer_create(cap: i64) -> FixedBuffer {
+    return FixedBuffer { capacity: cap, size: 0 };
+}
+
+pub fn buffer_remaining(b: FixedBuffer) -> i64 {
+    return b.capacity - b.size;
+}
+
+pub fn buffer_is_full(b: FixedBuffer) -> bool {
+    return b.size >= b.capacity;
+}
+
+pub fn builder_growth_capacity(current_cap: i64, required_cap: i64) -> i64 {
+    if current_cap <= 0 {
+        if required_cap > 8 {
+            return required_cap;
+        }
+        return 8;
+    }
+    // Growth factor 1.5x (current + current / 2)
+    let double_cap = current_cap + current_cap / 2;
+    if double_cap > required_cap {
+        return double_cap;
+    }
+    return required_cap;
+}
+
+pub fn builder_needs_growth(item_count: i64, capacity: i64) -> bool {
+    return item_count >= capacity;
+}
+
+pub fn ref_count_new() -> RefCount {
+    return RefCount { strong: 1, weak: 0 };
+}
+
+pub fn ref_count_is_unique(rc: RefCount) -> bool {
+    return rc.strong == 1;
+}
+
+pub fn ref_count_inc_strong(rc: RefCount) -> RefCount {
+    return RefCount { strong: rc.strong + 1, weak: rc.weak };
+}
+
+pub fn cow_state_borrowed() -> CowState {
+    return CowState {
+        is_owned: false,
+        version: 0,
+    };
+}
+
+pub fn cow_state_owned() -> CowState {
+    return CowState {
+        is_owned: true,
+        version: 1,
+    };
+}
+
+pub fn cow_state_is_borrowed(s: CowState) -> bool {
+    return !s.is_owned;
+}
+
+pub fn cow_state_is_owned(s: CowState) -> bool {
+    return s.is_owned;
+}
+
+pub fn cow_state_version(s: CowState) -> i64 {
+    return s.version;
+}
+
+pub fn cow_state_to_mut(s: CowState) -> CowState {
+    if !s.is_owned {
+        return CowState {
+            is_owned: true,
+            version: 1,
+        };
+    }
+    return CowState {
+        is_owned: true,
+        version: s.version + 1,
+    };
+}
+
+pub fn rc_header_new() -> RcHeader {
+    return RcHeader {
+        strong_count: 1,
+        weak_count: 0,
+    };
+}
+
+pub fn rc_header_strong(h: RcHeader) -> i64 {
+    return h.strong_count;
+}
+
+pub fn rc_header_weak(h: RcHeader) -> i64 {
+    return h.weak_count;
+}
+
+pub fn rc_header_is_unique(h: RcHeader) -> bool {
+    return h.strong_count == 1;
+}
+
+pub fn rc_header_inc_strong(h: RcHeader) -> RcHeader {
+    return RcHeader {
+        strong_count: h.strong_count + 1,
+        weak_count: h.weak_count,
+    };
+}
+
+pub fn rc_header_dec_strong(h: RcHeader) -> RcHeader {
+    var next_c = h.strong_count - 1;
+    if next_c < 0 {
+        next_c = 0;
+    }
+    return RcHeader {
+        strong_count: next_c,
+        weak_count: h.weak_count,
+    };
+}
+
+pub fn slot_init_state_is_ready(s: SlotInitState) -> bool {
+    var r = false;
+    match s {
+        SlotInitState::Uninitialized => {}
+        SlotInitState::Initialized => { r = true; }
+        SlotInitState::MovedOut => {}
+    }
+    return r;
+}
+
+pub fn slot_init_state_can_write(s: SlotInitState) -> bool {
+    var r = false;
+    match s {
+        SlotInitState::Uninitialized => { r = true; }
+        SlotInitState::Initialized => {}
+        SlotInitState::MovedOut => { r = true; }
+    }
+    return r;
+}
+
+pub fn cell_new[T](val: T) -> Cell[T] {
+    return Cell[T] { value: val };
+}
+
+pub fn cell_get[T](c: Cell[T]) -> T {
+    return c.value;
+}
+
+pub fn cell_replace[T](c: Cell[T], new_val: T) -> Cell[T] {
+    return Cell[T] { value: new_val };
+}
+
+pub fn event_counter_new() -> EventCounter {
+    return EventCounter {
+        total: 0,
+        errors: 0,
+    };
+}
+
+pub fn event_counter_total(ec: EventCounter) -> i64 {
+    return ec.total;
+}
+
+pub fn event_counter_errors(ec: EventCounter) -> i64 {
+    return ec.errors;
+}
+
+pub fn event_counter_record_success(ec: EventCounter) -> EventCounter {
+    return EventCounter {
+        total: ec.total + 1,
+        errors: ec.errors,
+    };
+}
+
+pub fn event_counter_record_error(ec: EventCounter) -> EventCounter {
+    return EventCounter {
+        total: ec.total + 1,
+        errors: ec.errors + 1,
+    };
+}
+
+pub fn event_counter_error_rate_permille(ec: EventCounter) -> i64 {
+    if ec.total == 0 {
+        return 0;
+    }
+    return (ec.errors * 1000) / ec.total;
+}
+
+pub fn cursor_new(limit: i64) -> BufferCursor {
+    var valid_limit = limit;
+    if valid_limit < 0 {
+        valid_limit = 0;
+    }
+    return BufferCursor {
+        pos: 0,
+        limit: valid_limit,
+    };
+}
+
+pub fn cursor_pos(c: BufferCursor) -> i64 {
+    return c.pos;
+}
+
+pub fn cursor_limit(c: BufferCursor) -> i64 {
+    return c.limit;
+}
+
+pub fn cursor_remaining(c: BufferCursor) -> i64 {
+    if c.limit >= c.pos {
+        return c.limit - c.pos;
+    }
+    return 0;
+}
+
+pub fn cursor_has_remaining(c: BufferCursor) -> bool {
+    return c.pos < c.limit;
+}
+
+pub fn cursor_advance(c: BufferCursor, count: i64) -> BufferCursor {
+    var next_pos = c.pos + count;
+    if next_pos > c.limit {
+        next_pos = c.limit;
+    }
+    if next_pos < 0 {
+        next_pos = 0;
+    }
+    return BufferCursor {
+        pos: next_pos,
+        limit: c.limit,
+    };
+}
+
+pub fn cursor_reset(c: BufferCursor) -> BufferCursor {
+    return BufferCursor {
+        pos: 0,
+        limit: c.limit,
+    };
+}
+
+fn find_index(c: &LruCache, key: &string) -> i64 {
+    let n = len(c.keys);
+    var i = 0;
+    while i < n {
+        if c.keys[i] == key {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+/// Create a new `LruCache` with maximum `capacity` entries (clamped to >= 0).
+pub fn lru_new(capacity: i64) -> LruCache {
+    var clamped = capacity;
+    if clamped < 0 {
+        clamped = 0;
+    }
+    return LruCache {
+        keys: Vec[],
+        vals: Vec[],
+        cap: clamped,
+    };
+}
+
+/// Return the number of entries currently stored in `c`.
+pub fn lru_len(c: &LruCache) -> i64 {
+    return len(c.keys);
+}
+
+/// Return the maximum capacity of `c`.
+pub fn lru_capacity(c: &LruCache) -> i64 {
+    return c.cap;
+}
+
+/// Return `true` if `key` is present in `c` without altering recency.
+pub fn lru_contains(c: &LruCache, key: &string) -> bool {
+    return find_index(c, key) >= 0;
+}
+
+/// Look up `key` in `c`, promoting it to most-recently-used if found.
+pub fn lru_get(c: &mut LruCache, key: &string) -> Option[string] {
+    let n = len(c.keys);
+    var idx = -1;
+    var i = 0;
+    while i < n {
+        if c.keys[i] == key {
+            idx = i;
+            break;
+        }
+        i += 1;
+    }
+    if idx < 0 {
+        return Option[string]::None;
+    }
+    let found_val = to_string(c.vals[idx]);
+    var new_keys: Vec[string] = vec[to_string(c.keys[idx])];
+    var new_vals: Vec[string] = vec[to_string(c.vals[idx])];
+    var j = 0;
+    while j < n {
+        if j != idx {
+            push(new_keys, to_string(c.keys[j]));
+            push(new_vals, to_string(c.vals[j]));
+        }
+        j += 1;
+    }
+    c.keys = new_keys;
+    c.vals = new_vals;
+    return Option[string]::Some(found_val);
+}
+
+/// Insert or update `key` -> `val` in `c`, evicting the least-recently-used entry if full.
+pub fn lru_put(c: &mut LruCache, key: &string, val: &string) {
+    if c.cap <= 0 {
+        return;
+    }
+    let n = len(c.keys);
+    var idx = -1;
+    var i = 0;
+    while i < n {
+        if c.keys[i] == key {
+            idx = i;
+            break;
+        }
+        i += 1;
+    }
+    var new_keys: Vec[string] = vec[to_string(key)];
+    var new_vals: Vec[string] = vec[to_string(val)];
+    var limit = n;
+    if idx < 0 && n >= c.cap {
+        limit = c.cap - 1;
+    }
+    var j = 0;
+    while j < limit {
+        if j != idx {
+            push(new_keys, to_string(c.keys[j]));
+            push(new_vals, to_string(c.vals[j]));
+        }
+        j += 1;
+    }
+    c.keys = new_keys;
+    c.vals = new_vals;
+}
+
+/// The i64 value for `key`, or `fallback` when the key is absent.
+pub fn int_or(m: &Map[string, i64], key: &string, fallback: i64) -> i64 {
+    match map_get(m, key) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return fallback; }
+    }
+}
+
+/// The f64 value for `key`, or `fallback` when the key is absent.
+pub fn f64_or(m: &Map[string, f64], key: &string, fallback: f64) -> f64 {
+    match map_get(m, key) {
+        FloatResult::Ok(value) => { return value; }
+        FloatResult::Err(_) => { return fallback; }
+    }
+}
+
+/// The string value for `key`, or a copy of `fallback` when absent.
+pub fn str_or(m: &Map[string, string], key: &string, fallback: &string) -> string {
+    match map_get(m, key) {
+        ReadResult::Ok(value) => { return to_string(value); }
+        ReadResult::Err(_) => { return to_string(fallback); }
+    }
+}
+
+/// The i64 value for an i64 key, or `fallback` when the key is absent.
+pub fn int_key_or(m: &Map[i64, i64], key: i64, fallback: i64) -> i64 {
+    match map_get(m, key) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return fallback; }
+    }
+}
+
+/// The f64 value for an i64 key, or `fallback` when the key is absent.
+pub fn f64_key_or(m: &Map[i64, f64], key: i64, fallback: f64) -> f64 {
+    match map_get(m, key) {
+        FloatResult::Ok(value) => { return value; }
+        FloatResult::Err(_) => { return fallback; }
+    }
+}
+
+/// The string value for an i64 key, or a copy of `fallback` when absent.
+pub fn str_key_or(m: &Map[i64, string], key: i64, fallback: &string) -> string {
+    match map_get(m, key) {
+        ReadResult::Ok(value) => { return to_string(value); }
+        ReadResult::Err(_) => { return to_string(fallback); }
+    }
+}
+
+/// Whether `key` is present in a string-keyed i64 map.
+pub fn has_i64(m: &Map[string, i64], key: &string) -> bool {
+    return map_has(m, key);
+}
+
+/// Whether `key` is present in a string-keyed f64 map.
+pub fn has_f64(m: &Map[string, f64], key: &string) -> bool {
+    return map_has(m, key);
+}
+
+/// Whether `key` is present in a string-keyed string map.
+pub fn has_str(m: &Map[string, string], key: &string) -> bool {
+    return map_has(m, key);
+}
+
+// One pass over a string-keyed i64 map, shared by the sum and min/max
+// wrappers. `keys` yields the map's deterministic iteration order.
+fn scan_values_i64(m: &Map[string, i64], mode: ValueScan) -> Option[i64] {
+    let ks = keys(m);
+    var acc = 0;
+    var seen = 0;
+    for k in ks {
+        match map_get(m, k) {
+            IntResult::Ok(value) => {
+                match mode {
+                    ValueScan::Total => { acc += value; }
+                    ValueScan::Least => { if seen == 0 || value < acc { acc = value; } }
+                    ValueScan::Greatest => { if seen == 0 || value > acc { acc = value; } }
+                }
+                seen += 1;
+            }
+            IntResult::Err(_) => {}
+        }
+    }
+    if seen == 0 { return Option[i64]::None; }
+    return Option[i64]::Some(acc);
+}
+
+/// The sum of every value in a string-keyed i64 map (0 for an empty map).
+pub fn sum_values_i64(m: &Map[string, i64]) -> i64 {
+    match scan_values_i64(m, ValueScan::Total) {
+        Option::Some(value) => { return value; }
+        Option::None => { return 0; }
+    }
+}
+
+/// The smallest value in a string-keyed i64 map, or None when it is empty.
+pub fn min_value_i64(m: &Map[string, i64]) -> Option[i64] {
+    return scan_values_i64(m, ValueScan::Least);
+}
+
+/// The largest value in a string-keyed i64 map, or None when it is empty.
+pub fn max_value_i64(m: &Map[string, i64]) -> Option[i64] {
+    return scan_values_i64(m, ValueScan::Greatest);
+}
+
+/// The sum of every value in a string-keyed f64 map (0.0 for an empty map).
+/// `keys` yields the map's deterministic iteration order.
+pub fn sum_values_f64(m: &Map[string, f64]) -> f64 {
+    var total = 0.0;
+    let ks = keys(m);
+    for k in ks {
+        match map_get(m, k) {
+            FloatResult::Ok(value) => { total += value; }
+            FloatResult::Err(_) => {}
+        }
+    }
+    return total;
+}
+
+/// Whether an i64 key is present in an i64-keyed i64 map. The complement of
+/// `has_i64`, which takes a string key.
+pub fn has_int_key(m: &Map[i64, i64], key: i64) -> bool {
+    return map_has(m, key);
+}
+
+pub fn metric_gauge_new() -> CounterGauge {
+    return CounterGauge { count: 0, peak: 0 };
+}
+
+pub fn metric_record(g: CounterGauge, current_val: i64) -> CounterGauge {
+    var p = g.peak;
+    if current_val > p {
+        p = current_val;
+    }
+    return CounterGauge { count: current_val, peak: p };
+}
+
+pub fn metric_peak_val(g: CounterGauge) -> i64 {
+    return g.peak;
+}
+
+pub fn generational_slot_new(index: i64, gen: i64) -> GenerationalSlot {
+    return GenerationalSlot {
+        index: index,
+        generation: gen,
+    };
+}
+
+pub fn generational_slot_index(slot: GenerationalSlot) -> i64 {
+    return slot.index;
+}
+
+pub fn generational_slot_generation(slot: GenerationalSlot) -> i64 {
+    return slot.generation;
+}
+
+pub fn generational_slot_is_match(slot: GenerationalSlot, exp_gen: i64) -> bool {
+    return slot.generation == exp_gen;
+}
+
+pub fn generational_slot_advance(slot: GenerationalSlot) -> GenerationalSlot {
+    return GenerationalSlot {
+        index: slot.index,
+        generation: slot.generation + 1,
+    };
+}
+
+/// The first index whose element equals `needle`, or -1 when absent.
+pub fn index_of[T: Eq](values: &Vec[T], needle: T) -> i64 {
+    var i = 0;
+    while i < len(values) {
+        if values[i] == needle { return i; }
+        i += 1;
+    }
+    return 0 - 1;
+}
+
+/// Whether any element equals `needle`.
+pub fn contains_value[T: Eq](values: &Vec[T], needle: T) -> bool {
+    return index_of(values, needle) >= 0;
+}
+
+/// How many elements equal `needle`.
+pub fn count_value[T: Eq](values: &Vec[T], needle: T) -> i64 {
+    var i = 0;
+    var count = 0;
+    while i < len(values) {
+        if values[i] == needle { count += 1; }
+        i += 1;
+    }
+    return count;
+}
+
+/// The sum of an i64 vector (0 for an empty vector).
+pub fn sum_i64(values: &Vec[i64]) -> i64 {
+    var total = 0;
+    for value in values { total += value; }
+    return total;
+}
+
+/// The first element, or `fallback` when the vector is empty. `Copy`
+/// restricts the element to a repeatable by-value scalar, since the result
+/// is returned by value rather than as a view.
+pub fn first_or[T: Copy](values: &Vec[T], fallback: T) -> T {
+    if len(values) == 0 { return fallback; }
+    return values[0];
+}
+
+/// The last element, or `fallback` when the vector is empty.
+pub fn last_or[T: Copy](values: &Vec[T], fallback: T) -> T {
+    if len(values) == 0 { return fallback; }
+    return values[len(values) - 1];
+}
+
+/// Element-wise equality: the same length and every element equal.
+pub fn equal[T: Eq](a: &Vec[T], b: &Vec[T]) -> bool {
+    if len(a) != len(b) { return false; }
+    var i = 0;
+    while i < len(a) {
+        if a[i] != b[i] { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+/// A fresh owned copy with the elements in reverse order. Spell the type
+/// argument when the borrowed vector is the only generic argument. The
+/// annotation keeps `out` at the instantiated element type so string views
+/// are copied in, not rejected as an i64 default.
+pub fn reverse[T: Eq](values: &Vec[T]) -> Vec[T] {
+    var out: vec[T] = vec[];
+    var i = len(values) - 1;
+    while i >= 0 {
+        push(out, values[i]);
+        i -= 1;
+    }
+    return out;
+}
+
+/// Whether the elements are non-decreasing. Spell the type argument as in
+/// `is_sorted[i64](&v)`; f64 uses IEEE comparisons, so NaN is unordered.
+pub fn is_sorted[T: Ord](values: &Vec[T]) -> bool {
+    var i = 1;
+    while i < len(values) {
+        if values[i] < values[i - 1] { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+/// The sum of an f64 vector (0.0 for an empty vector).
+pub fn sum_f64(values: &Vec[f64]) -> f64 {
+    var total = 0.0;
+    for value in values { total += value; }
+    return total;
+}
+
+/// The arithmetic mean of an i64 vector (0.0 for an empty vector).
+pub fn average_i64(values: &Vec[i64]) -> f64 {
+    if len(values) == 0 { return 0.0; }
+    return to_f64(sum_i64(values)) / to_f64(len(values));
+}
+
+/// The arithmetic mean of an f64 vector (0.0 for an empty vector).
+pub fn average_f64(values: &Vec[f64]) -> f64 {
+    if len(values) == 0 { return 0.0; }
+    return sum_f64(values) / to_f64(len(values));
+}
+
+// One ordered scan, shared by every min/max/arg wrapper below. f64 follows
+// IEEE comparisons: a leading NaN is never replaced.
+fn extremum[T: Ord](values: &Vec[T], which: Extremum) -> Option[T] {
+    if len(values) == 0 { return Option[T]::None; }
+    var best = values[0];
+    var i = 1;
+    while i < len(values) {
+        var better = false;
+        match which {
+            Extremum::Least => { better = values[i] < best; }
+            Extremum::Greatest => { better = values[i] > best; }
+        }
+        if better { best = values[i]; }
+        i += 1;
+    }
+    return Option[T]::Some(best);
+}
+
+fn arg_extremum[T: Ord](values: &Vec[T], which: Extremum) -> i64 {
+    if len(values) == 0 { return 0 - 1; }
+    var best_at = 0;
+    var i = 1;
+    while i < len(values) {
+        var better = false;
+        match which {
+            Extremum::Least => { better = values[i] < values[best_at]; }
+            Extremum::Greatest => { better = values[i] > values[best_at]; }
+        }
+        if better { best_at = i; }
+        i += 1;
+    }
+    return best_at;
+}
+
+/// The smallest element, or None when the vector is empty.
+pub fn min_i64(values: &Vec[i64]) -> Option[i64] {
+    return extremum[i64](values, Extremum::Least);
+}
+
+/// The largest element, or None when the vector is empty.
+pub fn max_i64(values: &Vec[i64]) -> Option[i64] {
+    return extremum[i64](values, Extremum::Greatest);
+}
+
+/// The smallest f64 element, or None when the vector is empty.
+pub fn min_f64(values: &Vec[f64]) -> Option[f64] {
+    return extremum[f64](values, Extremum::Least);
+}
+
+/// The largest f64 element, or None when the vector is empty.
+pub fn max_f64(values: &Vec[f64]) -> Option[f64] {
+    return extremum[f64](values, Extremum::Greatest);
+}
+
+/// Index of the smallest element, or -1 when the vector is empty.
+pub fn arg_min[T: Ord](values: &Vec[T]) -> i64 {
+    return arg_extremum[T](values, Extremum::Least);
+}
+
+/// Index of the largest element, or -1 when the vector is empty.
+pub fn arg_max[T: Ord](values: &Vec[T]) -> i64 {
+    return arg_extremum[T](values, Extremum::Greatest);
+}
+
+/// The last index whose element equals `needle`, or -1 when absent. The
+/// reverse complement of `index_of`.
+pub fn last_index_of[T: Eq](values: &Vec[T], needle: T) -> i64 {
+    var i = len(values) - 1;
+    while i >= 0 {
+        if values[i] == needle { return i; }
+        i -= 1;
+    }
+    return 0 - 1;
+}
+
+/// How many elements satisfy `keep`. The predicate complement of
+/// `count_value`; spell the type argument when the vector is the only
+/// generic argument (`count_if[i64](&v, is_even)`).
+pub fn count_if[T: Copy](values: &Vec[T], keep: fn (T) -> bool) -> i64 {
+    var count = 0;
+    for value in values {
+        if keep(value) { count += 1; }
+    }
+    return count;
+}
+
+// One clamped copy loop, shared by `skip_first` and `subvec` so the range
+// arithmetic has a single owner.
+fn copy_range[T: Copy](values: &Vec[T], start: i64, end: i64) -> Vec[T] {
+    var out: vec[T] = vec[];
+    var lo = start;
+    var hi = end;
+    if lo < 0 { lo = 0; }
+    if hi > len(values) { hi = len(values); }
+    var i = lo;
+    while i < hi {
+        push(out, values[i]);
+        i += 1;
+    }
+    return out;
+}
+
+/// The first index whose element satisfies `keep`, or -1 when none does.
+/// The predicate complement of `index_of`; spell the type argument when the
+/// vector is the only generic argument (`position_if[i64](&v, is_even)`).
+pub fn position_if[T: Copy](values: &Vec[T], keep: fn (T) -> bool) -> i64 {
+    var i = 0;
+    while i < len(values) {
+        if keep(values[i]) { return i; }
+        i += 1;
+    }
+    return 0 - 1;
+}
+
+/// Whether any element satisfies `keep`.
+pub fn any_if[T: Copy](values: &Vec[T], keep: fn (T) -> bool) -> bool {
+    var i = 0;
+    while i < len(values) {
+        if keep(values[i]) { return true; }
+        i += 1;
+    }
+    return false;
+}
+
+/// Whether every element satisfies `keep`. Vacuously true for an empty
+/// vector, matching the usual universal-quantification rule.
+pub fn all_if[T: Copy](values: &Vec[T], keep: fn (T) -> bool) -> bool {
+    var i = 0;
+    while i < len(values) {
+        if !keep(values[i]) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+/// A fresh owned copy with consecutive equal elements collapsed to one.
+/// Non-adjacent duplicates are kept; an empty vector yields an empty vector.
+pub fn dedupe[T: Eq](values: &Vec[T]) -> Vec[T] {
+    var out: vec[T] = vec[];
+    var i = 0;
+    while i < len(values) {
+        if len(out) == 0 || values[i] != out[len(out) - 1] { push(out, values[i]); }
+        i += 1;
+    }
+    return out;
+}
+
+/// A fresh owned copy without the first `count` elements. A negative count
+/// copies the whole vector; a count past the end yields an empty vector.
+pub fn skip_first[T: Copy](values: &Vec[T], count: i64) -> Vec[T] {
+    var start = count;
+    if start < 0 { start = 0; }
+    return copy_range[T](values, start, len(values));
+}
+
+/// A fresh owned copy of the half-open range `[start, end)`, clamped to the
+/// vector. `start >= end` yields an empty vector.
+pub fn subvec[T: Copy](values: &Vec[T], start: i64, end: i64) -> Vec[T] {
+    return copy_range[T](values, start, end);
+}
+
+/// Split into consecutive batches of at most `size` elements; the last batch
+/// holds the remainder. A non-positive size or an empty input yields no
+/// batches. Every batch is a fresh owned copy, so the input stays borrowed.
+pub fn chunk[T: Copy](values: &Vec[T], size: i64) -> Vec[Vec[T]] {
+    var out: Vec[Vec[T]] = Vec[];
+    if size <= 0 { return Vec[]; }
+    var at = 0;
+    while at < len(values) {
+        var batch: Vec[T] = Vec[];
+        var end = at + size;
+        if end > len(values) { end = len(values); }
+        while at < end {
+            push(batch, values[at]);
+            at += 1;
+        }
+        push(out, batch);
+    }
+    return out;
+}
+
+impl Clone for i64 {
+    fn clone(x: i64) -> i64 {
+        return x;
+    }
+}
+impl Clone for bool {
+    fn clone(x: bool) -> bool {
+        return x;
+    }
 }

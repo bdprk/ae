@@ -23,6 +23,39 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BASELINE = ROOT / "docs" / "stabilization" / "std-api-1.0.txt"
+PATH_MAP = ROOT / "spec" / "std-path-map.txt"
+
+
+def load_redirects() -> dict[str, str]:
+    """Historical std path -> current target, per spec/std-path-map.txt.
+
+    Consolidation moves modules; the stable-API promise is about symbols, not
+    file locations, so the gate has to follow a module to where it now lives
+    instead of declaring the API deleted.
+    """
+    redirects: dict[str, str] = {}
+    if not PATH_MAP.is_file():
+        return redirects
+    for line in PATH_MAP.read_text(encoding="utf-8").splitlines():
+        if "->" not in line or line.strip().startswith("#"):
+            continue
+        old, _, target = (part.strip() for part in line.partition("->"))
+        if old and target:
+            redirects[old] = target
+    return redirects
+
+
+def physical_path(relative: str) -> Path:
+    """Resolve a stable module to the file that holds its API today."""
+    direct = ROOT / relative
+    if direct.is_file():
+        return direct
+    target = load_redirects().get(relative)
+    if target:
+        moved = ROOT / "std" / target
+        if moved.is_file():
+            return moved
+    return direct
 
 # The stable set from docs/stabilization/std-api-review.md. Keeping the list
 # explicit makes the release gate small and deliberate; unstable/internal
@@ -88,7 +121,9 @@ def function_signature(text: str, start: int, open_paren: int) -> str:
 def snapshot() -> list[str]:
     items: list[str] = []
     for relative in STABLE_MODULES:
-        path = ROOT / relative
+        # Label by the historical path so a pure move leaves the baseline intact;
+        # only a real signature/symbol change may alter a baseline line.
+        path = physical_path(relative)
         if not path.is_file():
             raise SystemExit(f"stable module is missing: {relative}")
         text = path.read_text(encoding="utf-8")

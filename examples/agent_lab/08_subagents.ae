@@ -10,9 +10,9 @@
 //
 // Expected: LAB08_OK.
 
-use "std/std/fs.ae";
-use "std/std/agent.ae";
-use "std/std/text.ae";
+use "../../std/os/fs.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/tool.ae";
 
 fn assert_true(condition: bool, label: &string) -> () {
     if !condition {

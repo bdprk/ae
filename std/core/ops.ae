@@ -1,0 +1,91 @@
+// std/core/ops.ae
+// Consolidated from: assert_utils.ae, template.ae, word_count.ae
+// Ergonomic assertion helpers for everyday AE unit and integration tests.
+// Pure `{{key}}` template substitution helper for codegen, emails, and CLI output.
+// Pure whitespace-delimited word counting over the builtin string map.
+
+use "str.ae";
+
+/// Assert two `i64` values are equal; prints both values before aborting on mismatch.
+#[stable]
+pub fn assert_eq_i64(actual: i64, expected: i64) {
+    if actual != expected {
+        print("assert_eq_i64 failed:");
+        print(actual);
+        print(expected);
+        assert(false);
+    }
+}
+
+/// Assert two strings are equal; prints both values before aborting on mismatch.
+#[stable]
+pub fn assert_eq_str(actual: &string, expected: &string) {
+    if actual != expected {
+        print("assert_eq_str failed:");
+        print(actual);
+        print(expected);
+        assert(false);
+    }
+}
+
+/// Assert `haystack` contains `needle`.
+#[stable]
+pub fn assert_contains(haystack: &string, needle: &string) {
+    match find(haystack, needle) {
+        IntResult::Ok(_) => {}
+        IntResult::Err(_) => {
+            print("assert_contains failed:");
+            print(haystack);
+            print(needle);
+            assert(false);
+        }
+    }
+}
+
+/// Replace every `{{key}}` placeholder in `tpl` with `value`.
+#[stable]
+pub fn render_var(tpl: &string, key: &string, value: &string) -> string {
+    var token = "{{";
+    token += to_string(key);
+    token += "}}";
+    return replace_all(tpl, token, value);
+}
+
+/// Replace all `(keys[i], values[i])` placeholder pairs in `tpl`.
+#[stable]
+pub fn render_pairs(tpl: &string, names: &vec[string], values: &vec[string]) -> string {
+    var out = to_string(tpl);
+    let n = len(names);
+    let m = len(values);
+    var limit = n;
+    if m < limit { limit = m; }
+    var i: i64 = 0;
+    while i < limit {
+        out = render_var(out, names[i], values[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Count exact whitespace-delimited words in `text`.
+#[stable]
+pub fn word_counts(text: &string) -> map[string, i64] {
+    var counts = map_new();
+    let words = split_whitespace(text);
+    var i: i64 = 0;
+    while i < len(words) {
+        let updated = map_inc(counts, words[i], 1);
+        i = i + 1;
+    }
+    return counts;
+}
+
+/// Frequency of `word` in `text` (`0` when absent).
+#[stable]
+pub fn word_frequency(text: &string, word: &string) -> i64 {
+    let counts = word_counts(text);
+    match map_get(counts, word) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return 0; }
+    }
+}

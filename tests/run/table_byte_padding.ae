@@ -1,4 +1,4 @@
-use "std/std/table.ae";
+use "../../std/os/term.ae";
 
 fn main() {
     // table_pad_right is the byte-based table padding (the legacy two-arg

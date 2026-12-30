@@ -3,8 +3,8 @@
 // keys, and defaults via typed accessors, then builds and validates a JSON
 // summary document and verifies it with JSON path-query builtins.
 
-use "../std/core/ini.ae";
-use "../std/core/json.ae";
+use "../std/os/toml.ae";
+use "../std/os/json.ae";
 
 fn bool_json(flag: bool) -> string {
     if flag { return "true"; }
@@ -33,13 +33,13 @@ fn main() {
 
     let env_name = text_or(&cfg, "", "env", "development");
     let host = text_or(&cfg, "server", "host", "0.0.0.0");
-    let port = int_or(&cfg, "server", "port", 8080);
+    let port = toml_int_or(&cfg, "server", "port", 8080);
     let tls_enabled = bool_or(&cfg, "server", "tls", false);
     let banner = text_or(&cfg, "server", "banner", "default");
-    let workers = int_or(&cfg, "server", "workers", 4);
+    let workers = toml_int_or(&cfg, "server", "workers", 4);
 
-    let pool_size = int_or(&cfg, "database", "pool_size", 8);
-    let timeout_ms = int_or(&cfg, "database", "timeout_ms", 2500);
+    let pool_size = toml_int_or(&cfg, "database", "pool_size", 8);
+    let timeout_ms = toml_int_or(&cfg, "database", "timeout_ms", 2500);
     let metrics = bool_or(&cfg, "features", "metrics", false);
     let tracing = bool_or(&cfg, "features", "tracing", true);
 

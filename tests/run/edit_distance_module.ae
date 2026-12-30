@@ -1,6 +1,7 @@
 // tests/run/edit_distance_module.ae
 // Acceptance test for std/core/edit_distance.ae across pure, --legacy, and --interp.
-use "../../std/core/edit_distance.ae";
+use "../../std/core/str.ae";
+use "../../std/alloc/string.ae";
 
 fn main() {
     // Levenshtein distance

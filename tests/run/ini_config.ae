@@ -1,6 +1,6 @@
 // tests/run/ini_config.ae
 // Sectioned key=value parsing, lookups and typed accessors with fallbacks.
-use "../../std/core/ini.ae";
+use "../../std/os/toml.ae";
 
 fn show(config: &map[string, string], section: &string, key: &string) {
     let got = lookup(config, section, key);
@@ -21,9 +21,9 @@ fn main() {
     show(&config, "paths", "root");
     show(&config, "paths", "empty");
     show(&config, "server", "nope");
-    print(int_or(&config, "server", "port", 1));
-    print(int_or(&config, "server", "nope", 7));
-    print(int_or(&config, "server", "host", 9));
+    print(toml_int_or(&config, "server", "port", 1));
+    print(toml_int_or(&config, "server", "nope", 7));
+    print(toml_int_or(&config, "server", "host", 9));
     print(bool_or(&config, "server", "debug", false));
     print(bool_or(&config, "server", "nope", true));
     print(text_or(&config, "paths", "root", "fallback"));

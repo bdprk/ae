@@ -1,6 +1,6 @@
 // std/std/path.ae: normalize collapses "." / ".." / repeated separators and
 // stem drops the final extension from the file name.
-use "../../std/std/path.ae";
+use "../../std/os/path.ae";
 
 fn check_normalize() {
     print(normalize(""));

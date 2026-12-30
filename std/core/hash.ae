@@ -1,4 +1,5 @@
 // std/core/hash.ae
+// Consolidated from: hash.ae, crc.ae, checksum.ae
 // Consolidated from: hash.ae, hash_combine.ae, hash_mask.ae, hash_chain.ae, hash_tombstone.ae, murmur3.ae, fnv1a.ae, bloom.ae, bloom_filter.ae, load_factor.ae, probe.ae
 // Core Hash Trait Specification (M1.7 / M1.10)
 // Hash combiner primitives (Murmur / Boost hash_combine formula) for ae core.
@@ -12,8 +13,14 @@
 // Zero raw pointers and zero OS or allocation-crate dependencies.
 // Hash table resize threshold and load factor calculation primitives.
 // Hash table open addressing probing primitives for ae core.
+// Consolidated from: crc.ae, crc8.ae, crc16.ae, checksum.ae
+// Core CRC32 Checksum Primitive (M1.4 / M3.3)
+// Fast 8-bit Cyclic Redundancy Check (CRC-8-CCITT) primitive for ae core.
+// Fast 16-bit Cyclic Redundancy Check (CRC-16-IBM / ANSI) primitive for ae core.
+// Core Fletcher-16 / Adler-style Checksum Accumulator (M1.4 / M3.3)
+// Pure Adler-32 and DJB2 non-cryptographic checksums for caching and integrity checks.
 
-use "alignment_mask.ae";
+use "bits.ae";
 
 pub trait Hash {
     fn hash(x: T) -> i64;
@@ -40,6 +47,11 @@ pub struct BloomFilter {
     num_bits: i64,
     num_hashes: i64,
     count: i64,
+}
+
+pub struct ChecksumAcc {
+    sum1: i64,
+    sum2: i64,
 }
 
 pub fn hash_combine_i64(seed: i64, val: i64) -> i64 {
@@ -358,6 +370,104 @@ pub fn quadratic_probe(hash_val: i64, step: i64, capacity: i64) -> i64 {
     // (hash + (step + step^2)/2) % capacity
     let offset = (step + step * step) / 2;
     return (hash_val + offset) % capacity;
+}
+
+pub fn crc32_update_byte(crc: i64, b: i64) -> i64 {
+    // Arithmetic step simulation without bitwise XOR operator
+    var c = (crc + b) * 33 + 7;
+    return c % 4294967296;
+}
+
+pub fn crc32_combine(crc1: i64, crc2: i64) -> i64 {
+    return (crc1 + crc2 * 31) % 4294967296;
+}
+
+pub fn crc8_update_byte(crc: i64, data_byte: i64) -> i64 {
+    // Polynomial: x^8 + x^2 + x + 1 (0x07)
+    var curr = (crc + data_byte) % 256;
+    var i = 0;
+    while i < 8 {
+        if curr >= 128 {
+            curr = ((curr * 2) % 256 + 7) % 256;
+        } else {
+            curr = (curr * 2) % 256;
+        }
+        i = i + 1;
+    }
+    return curr;
+}
+
+pub fn crc16_update_byte(crc: i64, data_byte: i64) -> i64 {
+    // Polynomial: x^16 + x^15 + x^2 + 1 (0x8005)
+    var curr = (crc + data_byte * 256) % 65536;
+    var i = 0;
+    while i < 8 {
+        if curr >= 32768 {
+            curr = ((curr * 2) % 65536 + 4129) % 65536; // 4129 is 0x1021
+        } else {
+            curr = (curr * 2) % 65536;
+        }
+        i = i + 1;
+    }
+    return curr;
+}
+
+pub fn checksum_new() -> ChecksumAcc {
+    return ChecksumAcc { sum1: 0, sum2: 0 };
+}
+
+pub fn checksum_update(acc: ChecksumAcc, b: i64) -> ChecksumAcc {
+    let s1 = (acc.sum1 + b) % 255;
+    let s2 = (acc.sum2 + s1) % 255;
+    return ChecksumAcc { sum1: s1, sum2: s2 };
+}
+
+pub fn checksum_digest(acc: ChecksumAcc) -> i64 {
+    return acc.sum2 * 256 + acc.sum1;
+}
+
+/// Compute the RFC 1950 Adler-32 checksum of `text` (non-negative `i64`).
+#[stable]
+pub fn adler32(text: &string) -> i64 {
+    let raw = bytes(text);
+    let n = len(raw);
+    var a: i64 = 1;
+    var b: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        a = (a + raw[i]) % 65521;
+        b = (b + a) % 65521;
+        i = i + 1;
+    }
+    return b * 65536 + a;
+}
+
+/// Compute a deterministic 31-bit polynomial rolling hash of `text`.
+#[stable]
+pub fn hash_str_31(text: &string) -> i64 {
+    let raw = bytes(text);
+    let n = len(raw);
+    var h: i64 = 5381;
+    var i: i64 = 0;
+    while i < n {
+        h = (h * 33 + raw[i]) % 2147483647;
+        i = i + 1;
+    }
+    return h;
+}
+
+/// Compute the 32-bit FNV-1a hash of `text` as a non-negative `i64`.
+#[stable]
+pub fn fnv1a32(text: &string) -> i64 {
+    let raw = bytes(text);
+    var h: i64 = 2166136261;
+    var i: i64 = 0;
+    while i < len(raw) {
+        h = h ^ raw[i];
+        h = (h * 16777619) % 4294967296;
+        i = i + 1;
+    }
+    return h;
 }
 
 impl Hash for i64 {

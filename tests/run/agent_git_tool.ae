@@ -1,7 +1,7 @@
-use "std/std/agent.ae";
-use "std/std/proc.ae";
-use "std/std/sync/cancel.ae";
-use "std/std/fs.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/proc.ae";
+use "../../std/os/sync.ae";
+use "../../std/os/fs.ae";
 
 fn main() {
     let root = ".ae-git-tool-" + to_string(now_ms());

@@ -1,12 +1,12 @@
 // Modules whose private byte helpers used to share top-level names.
 use "../../std/core/fmt.ae";
 use "../../std/core/num.ae";
-use "../../std/core/ini.ae";
-use "../../std/core/toml.ae";
-use "../../std/core/json.ae";
-use "../../std/core/regex.ae";
-use "../../std/core/string_utils.ae";
-use "../../std/std/syntax_highlight.ae";
+use "../../std/os/toml.ae";
+use "../../std/os/json.ae";
+use "../../std/os/json.ae";
+use "../../std/core/parse.ae";
+use "../../std/core/str.ae";
+use "../../std/os/term.ae";
 
 fn main() {
     print("STD_MODULES_COMPOSE_OK");

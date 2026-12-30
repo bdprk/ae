@@ -5,7 +5,7 @@
 // response. The client sends a real HTTP/1.1 request and drains the response
 // the same way, then prints the status line, the body and the request length
 // the server saw.
-use "../std/net/tcp.ae";
+use "../std/os/net.ae";
 
 fn main() {
     let listener = tcp_bind(0);

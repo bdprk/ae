@@ -1,4 +1,4 @@
-use "std/std/plugin.ae";
+use "../../std/os/tool.ae";
 
 fn main() {
     let argv = args();

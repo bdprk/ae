@@ -1,4 +1,4 @@
-use "../../std/alloc/bridge.ae";
+use "../../std/alloc/allocator.ae";
 
 #[repr(C)]
 pub struct Item {

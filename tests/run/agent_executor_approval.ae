@@ -1,6 +1,6 @@
-use "std/std/agent.ae";
-use "std/std/provider.ae";
-use "std/std/fs.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/fs.ae";
 
 struct EchoTool {}
 impl AgentTool for EchoTool {

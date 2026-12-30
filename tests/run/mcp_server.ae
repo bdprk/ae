@@ -1,6 +1,6 @@
-use "std/std/mcp.ae";
-use "../../std/std/json.ae";
-use "../../std/core/json_value.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/json.ae";
+use "../../std/os/json.ae";
 
 fn main() {
     let tools = "[{\"name\":\"echo\",\"description\":\"echo input\"}]";

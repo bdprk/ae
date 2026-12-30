@@ -1,7 +1,7 @@
 // tests/run/tcp_std.ae
 // The std/net/tcp.ae surface: structs with Drop-owned handles, a method-based
 // send/recv pair, and a loopback echo across a spawned server thread.
-use "../../std/net/tcp.ae";
+use "../../std/os/net.ae";
 
 fn main() {
     let listener = tcp_bind(0);

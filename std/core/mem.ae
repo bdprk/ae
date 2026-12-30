@@ -1,0 +1,706 @@
+// std/core/mem.ae
+// Consolidated from: arena.ae, heap.ae, pool_alloc.ae, bump_alloc.ae, simd_dot.ae, simd_shuffle.ae, simd_lane.ae, simd_compare.ae, sync.ae, atomic.ae
+// Consolidated from: arena.ae, arena_budget.ae, arena_freelist.ae, arena_guard.ae, arena_layout.ae, arena_mark.ae, arena_recycle.ae, arena_slab.ae
+// Core Region & Arena Offset Tracking (M1.4 / M2.4)
+// Memory allocation quota and budget accounting primitive for ae core.
+// Conceptual segregation free-list node tracking primitive for arena allocators.
+// Memory poison value and boundary guard primitives for allocators.
+// Core Arena chunk and layout calculation primitives.
+// Arena allocation watermark rewind checkpoint primitive for ae core.
+// Chunk recycling and generation tracking primitive for Arena allocators.
+// Conceptual slab allocation bin sizing state primitives for ae core.
+// Binary min-heap over i64 backed by a flat Vec[i64].
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+// Zero-allocation fixed-size chunk object pool manager.
+// Zero-allocation bump allocator state manager for fast arena allocations.
+// Conceptual 4-lane SIMD dot product and fused multiply-accumulate (FMA) primitive.
+// Conceptual 4-lane SIMD lane rotation and reversal primitives for ae core.
+// Conceptual 4-lane SIMD lane state and arithmetic primitives.
+// Conceptual 4-lane SIMD equality and comparison mask primitive for ae core.
+// Core Concurrency Marker Traits (M1.4 / M4.1)
+// Core Atomic Word & Ordering Markers (M1.4 / M4.1)
+//
+// The value is the runtime's atomic cell handle, not a plain i64: the
+// `atomic_load_relaxed`/`atomic_add_relaxed` names must not silently be
+// non-atomic (SA-4). The value-threaded signatures are kept for the existing
+// corpus; the handle itself is the shared state.
+
+pub struct ArenaChunk {
+    offset: i64,
+    limit: i64,
+}
+
+pub struct MemoryBudget {
+    limit_bytes: i64,
+    allocated_bytes: i64,
+}
+
+pub struct FreeListNode {
+    block_offset: i64,
+    size: i64,
+}
+
+pub struct ArenaLayout {
+    align: i64,
+    size: i64,
+}
+
+pub struct ArenaWatermark {
+    offset: i64,
+}
+
+pub struct ChunkHeader {
+    chunk_id: i64,
+    generation: i64,
+    capacity: i64,
+}
+
+pub struct SlabBin {
+    slot_size: i64,
+    capacity: i64,
+    allocated: i64,
+}
+
+/// Binary min-heap storing `i64` values.
+pub struct MinHeap {
+    data: Vec[i64],
+}
+
+pub struct PoolAlloc {
+    chunk_size: i64,
+    total_chunks: i64,
+    used_chunks: i64,
+    free_head: i64,
+}
+
+pub struct BumpAlloc {
+    offset: i64,
+    capacity: i64,
+    high_watermark: i64,
+}
+
+pub struct Lane4Vec {
+    v0: i64,
+    v1: i64,
+    v2: i64,
+    v3: i64,
+}
+
+pub struct Lane4Shuffle {
+    v0: i64,
+    v1: i64,
+    v2: i64,
+    v3: i64,
+}
+
+pub struct Lane4 {
+    v0: i64,
+    v1: i64,
+    v2: i64,
+    v3: i64,
+}
+
+pub struct LaneMask4 {
+    m0: bool,
+    m1: bool,
+    m2: bool,
+    m3: bool,
+}
+
+pub trait Send {
+    fn mark_send(x: T) -> bool;
+}
+
+pub trait Sync {
+    fn mark_sync(x: T) -> bool;
+}
+
+pub struct AtomicI64 {
+    cell: atomic,
+}
+
+pub fn arena_chunk_new(limit: i64) -> ArenaChunk {
+    return ArenaChunk { offset: 0, limit: limit };
+}
+
+pub fn arena_chunk_remaining(c: ArenaChunk) -> i64 {
+    return c.limit - c.offset;
+}
+
+pub fn arena_chunk_has_space(c: ArenaChunk, needed: i64) -> bool {
+    return c.offset + needed <= c.limit;
+}
+
+pub fn memory_budget_new(limit: i64) -> MemoryBudget {
+    return MemoryBudget {
+        limit_bytes: limit,
+        allocated_bytes: 0,
+    };
+}
+
+pub fn memory_budget_limit(mb: MemoryBudget) -> i64 {
+    return mb.limit_bytes;
+}
+
+pub fn memory_budget_allocated(mb: MemoryBudget) -> i64 {
+    return mb.allocated_bytes;
+}
+
+pub fn memory_budget_remaining(mb: MemoryBudget) -> i64 {
+    if mb.limit_bytes >= mb.allocated_bytes {
+        return mb.limit_bytes - mb.allocated_bytes;
+    }
+    return 0;
+}
+
+pub fn memory_budget_can_allocate(mb: MemoryBudget, bytes_needed: i64) -> bool {
+    return mb.allocated_bytes + bytes_needed <= mb.limit_bytes;
+}
+
+pub fn memory_budget_record_alloc(mb: MemoryBudget, bytes_to_add: i64) -> MemoryBudget {
+    return MemoryBudget {
+        limit_bytes: mb.limit_bytes,
+        allocated_bytes: mb.allocated_bytes + bytes_to_add,
+    };
+}
+
+pub fn memory_budget_record_free(mb: MemoryBudget, bytes_to_remove: i64) -> MemoryBudget {
+    var next_alloc = mb.allocated_bytes - bytes_to_remove;
+    if next_alloc < 0 {
+        next_alloc = 0;
+    }
+    return MemoryBudget {
+        limit_bytes: mb.limit_bytes,
+        allocated_bytes: next_alloc,
+    };
+}
+
+pub fn free_list_node_new(offset: i64, size: i64) -> FreeListNode {
+    return FreeListNode {
+        block_offset: offset,
+        size: size,
+    };
+}
+
+pub fn free_list_node_offset(node: FreeListNode) -> i64 {
+    return node.block_offset;
+}
+
+pub fn free_list_node_size(node: FreeListNode) -> i64 {
+    return node.size;
+}
+
+pub fn free_list_node_can_fit(node: FreeListNode, req_size: i64) -> bool {
+    return node.size >= req_size;
+}
+
+pub fn free_list_node_split(node: FreeListNode, alloc_size: i64) -> FreeListNode {
+    if node.size > alloc_size {
+        return FreeListNode {
+            block_offset: node.block_offset + alloc_size,
+            size: node.size - alloc_size,
+        };
+    }
+    return FreeListNode {
+        block_offset: node.block_offset,
+        size: 0,
+    };
+}
+
+pub fn arena_guard_canary_value() -> i64 {
+    // 0xDEADBEEF (3735928559 % 2147483647) = 1588444912
+    return 1588444912;
+}
+
+pub fn arena_guard_is_valid_canary(val: i64) -> bool {
+    return val == arena_guard_canary_value();
+}
+
+pub fn arena_guard_check_bounds(offset: i64, size: i64, capacity: i64) -> bool {
+    if offset < 0 || size < 0 {
+        return false;
+    }
+    return offset + size <= capacity;
+}
+
+pub fn arena_layout_new(align: i64, size: i64) -> ArenaLayout {
+    var valid_align = align;
+    if valid_align <= 0 {
+        valid_align = 1;
+    }
+    return ArenaLayout {
+        align: valid_align,
+        size: size,
+    };
+}
+
+pub fn arena_layout_align_up(offset: i64, align: i64) -> i64 {
+    if align <= 1 {
+        return offset;
+    }
+    let rem = offset % align;
+    if rem == 0 {
+        return offset;
+    }
+    return offset + (align - rem);
+}
+
+pub fn arena_layout_fits(offset: i64, req_size: i64, align: i64, capacity: i64) -> bool {
+    let aligned_start = arena_layout_align_up(offset, align);
+    return aligned_start + req_size <= capacity;
+}
+
+pub fn arena_watermark_new(offset: i64) -> ArenaWatermark {
+    return ArenaWatermark { offset: offset };
+}
+
+pub fn arena_watermark_offset(mark: ArenaWatermark) -> i64 {
+    return mark.offset;
+}
+
+pub fn arena_watermark_can_rewind(mark: ArenaWatermark, current_offset: i64) -> bool {
+    return mark.offset <= current_offset;
+}
+
+pub fn chunk_header_new(id: i64, cap: i64) -> ChunkHeader {
+    return ChunkHeader {
+        chunk_id: id,
+        generation: 1,
+        capacity: cap,
+    };
+}
+
+pub fn chunk_header_id(ch: ChunkHeader) -> i64 {
+    return ch.chunk_id;
+}
+
+pub fn chunk_header_generation(ch: ChunkHeader) -> i64 {
+    return ch.generation;
+}
+
+pub fn chunk_header_capacity(ch: ChunkHeader) -> i64 {
+    return ch.capacity;
+}
+
+pub fn chunk_header_recycle(ch: ChunkHeader) -> ChunkHeader {
+    return ChunkHeader {
+        chunk_id: ch.chunk_id,
+        generation: ch.generation + 1,
+        capacity: ch.capacity,
+    };
+}
+
+pub fn slab_bin_new(size: i64, cap: i64) -> SlabBin {
+    return SlabBin {
+        slot_size: size,
+        capacity: cap,
+        allocated: 0,
+    };
+}
+
+pub fn slab_bin_slot_size(sb: SlabBin) -> i64 {
+    return sb.slot_size;
+}
+
+pub fn slab_bin_capacity(sb: SlabBin) -> i64 {
+    return sb.capacity;
+}
+
+pub fn slab_bin_allocated(sb: SlabBin) -> i64 {
+    return sb.allocated;
+}
+
+pub fn slab_bin_is_full(sb: SlabBin) -> bool {
+    return sb.allocated >= sb.capacity;
+}
+
+pub fn slab_bin_alloc_slot(sb: SlabBin) -> SlabBin {
+    if sb.allocated < sb.capacity {
+        return SlabBin {
+            slot_size: sb.slot_size,
+            capacity: sb.capacity,
+            allocated: sb.allocated + 1,
+        };
+    }
+    return sb;
+}
+
+pub fn slab_bin_free_slot(sb: SlabBin) -> SlabBin {
+    if sb.allocated > 0 {
+        return SlabBin {
+            slot_size: sb.slot_size,
+            capacity: sb.capacity,
+            allocated: sb.allocated - 1,
+        };
+    }
+    return sb;
+}
+
+/// Create an empty `MinHeap`.
+pub fn heap_new() -> MinHeap {
+    return MinHeap { data: Vec[] };
+}
+
+/// Return the number of elements in `h`.
+pub fn heap_len(h: &MinHeap) -> i64 {
+    return len(h.data);
+}
+
+/// Return `true` if `h` contains no elements.
+pub fn heap_is_empty(h: &MinHeap) -> bool {
+    return len(h.data) == 0;
+}
+
+/// Return the smallest element in `h` without removing it, or `None` if empty.
+pub fn heap_peek(h: &MinHeap) -> Option[i64] {
+    if len(h.data) == 0 {
+        return Option[i64]::None;
+    }
+    return Option[i64]::Some(h.data[0]);
+}
+
+/// Insert `val` into `h`, maintaining the min-heap property.
+pub fn heap_push(h: &mut MinHeap, val: i64) {
+    push(h.data, val);
+    var i = len(h.data) - 1;
+    while i > 0 {
+        let parent = (i - 1) / 2;
+        if h.data[i] < h.data[parent] {
+            let tmp = h.data[parent];
+            h.data[parent] = h.data[i];
+            h.data[i] = tmp;
+            i = parent;
+        } else {
+            return;
+        }
+    }
+}
+
+/// Remove and return the smallest element in `h`, or `None` if empty.
+pub fn heap_pop(h: &mut MinHeap) -> Option[i64] {
+    let n = len(h.data);
+    if n == 0 {
+        return Option[i64]::None;
+    }
+    let min_val = h.data[0];
+    let last = h.data[n - 1];
+    pop(h.data);
+    let new_n = n - 1;
+    if new_n > 0 {
+        h.data[0] = last;
+        var i = 0;
+        while true {
+            let left = 2 * i + 1;
+            let right = 2 * i + 2;
+            var smallest = i;
+            if left < new_n && h.data[left] < h.data[smallest] {
+                smallest = left;
+            }
+            if right < new_n && h.data[right] < h.data[smallest] {
+                smallest = right;
+            }
+            if smallest == i {
+                break;
+            }
+            let tmp = h.data[i];
+            h.data[i] = h.data[smallest];
+            h.data[smallest] = tmp;
+            i = smallest;
+        }
+    }
+    return Option[i64]::Some(min_val);
+}
+
+pub fn pool_alloc_new(chunk_size: i64, total_chunks: i64) -> PoolAlloc {
+    return PoolAlloc {
+        chunk_size: chunk_size,
+        total_chunks: total_chunks,
+        used_chunks: 0,
+        free_head: 0,
+    };
+}
+
+pub fn pool_alloc_chunk_size(p: PoolAlloc) -> i64 {
+    return p.chunk_size;
+}
+
+pub fn pool_alloc_total(p: PoolAlloc) -> i64 {
+    return p.total_chunks;
+}
+
+pub fn pool_alloc_used(p: PoolAlloc) -> i64 {
+    return p.used_chunks;
+}
+
+pub fn pool_alloc_available(p: PoolAlloc) -> i64 {
+    return p.total_chunks - p.used_chunks;
+}
+
+pub fn pool_alloc_acquire(p: PoolAlloc) -> PoolAlloc {
+    let c_size = p.chunk_size;
+    let tot = p.total_chunks;
+    let used = p.used_chunks;
+    let head = p.free_head;
+    if used >= tot {
+        return PoolAlloc {
+            chunk_size: c_size,
+            total_chunks: tot,
+            used_chunks: used,
+            free_head: head,
+        };
+    }
+    return PoolAlloc {
+        chunk_size: c_size,
+        total_chunks: tot,
+        used_chunks: used + 1,
+        free_head: head + 1,
+    };
+}
+
+pub fn pool_alloc_release(p: PoolAlloc) -> PoolAlloc {
+    let c_size = p.chunk_size;
+    let tot = p.total_chunks;
+    let used = p.used_chunks;
+    let head = p.free_head;
+    if used <= 0 {
+        return PoolAlloc {
+            chunk_size: c_size,
+            total_chunks: tot,
+            used_chunks: 0,
+            free_head: head,
+        };
+    }
+    return PoolAlloc {
+        chunk_size: c_size,
+        total_chunks: tot,
+        used_chunks: used - 1,
+        free_head: head - 1,
+    };
+}
+
+pub fn bump_alloc_new(capacity: i64) -> BumpAlloc {
+    return BumpAlloc {
+        offset: 0,
+        capacity: capacity,
+        high_watermark: 0,
+    };
+}
+
+pub fn bump_alloc_offset(b: BumpAlloc) -> i64 {
+    return b.offset;
+}
+
+pub fn bump_alloc_capacity(b: BumpAlloc) -> i64 {
+    return b.capacity;
+}
+
+pub fn bump_alloc_remaining(b: BumpAlloc) -> i64 {
+    return b.capacity - b.offset;
+}
+
+pub fn bump_alloc_allocate(b: BumpAlloc, size: i64, align: i64) -> BumpAlloc {
+    let raw = b.offset;
+    let cap = b.capacity;
+    let old_hw = b.high_watermark;
+    let rem = raw % align;
+    var aligned = raw;
+    if rem > 0 {
+        aligned = raw + (align - rem);
+    }
+    let new_offset = aligned + size;
+    if new_offset > cap {
+        // Out of memory for this bump arena, keep state
+        return BumpAlloc {
+            offset: raw,
+            capacity: cap,
+            high_watermark: old_hw,
+        };
+    }
+    var hw = old_hw;
+    if new_offset > hw {
+        hw = new_offset;
+    }
+    return BumpAlloc {
+        offset: new_offset,
+        capacity: cap,
+        high_watermark: hw,
+    };
+}
+
+pub fn bump_alloc_reset(b: BumpAlloc) -> BumpAlloc {
+    return BumpAlloc {
+        offset: 0,
+        capacity: b.capacity,
+        high_watermark: b.high_watermark,
+    };
+}
+
+pub fn lane4_vec_new(a: i64, b: i64, c: i64, d: i64) -> Lane4Vec {
+    return Lane4Vec {
+        v0: a,
+        v1: b,
+        v2: c,
+        v3: d,
+    };
+}
+
+pub fn lane4_vec_v0(l: Lane4Vec) -> i64 {
+    return l.v0;
+}
+
+pub fn lane4_vec_v3(l: Lane4Vec) -> i64 {
+    return l.v3;
+}
+
+pub fn lane4_vec_dot(a: Lane4Vec, b: Lane4Vec) -> i64 {
+    return a.v0 * b.v0 + a.v1 * b.v1 + a.v2 * b.v2 + a.v3 * b.v3;
+}
+
+pub fn lane4_vec_mul(a: Lane4Vec, b: Lane4Vec) -> Lane4Vec {
+    return Lane4Vec {
+        v0: a.v0 * b.v0,
+        v1: a.v1 * b.v1,
+        v2: a.v2 * b.v2,
+        v3: a.v3 * b.v3,
+    };
+}
+
+pub fn lane4_vec_fma(a: Lane4Vec, b: Lane4Vec, c: Lane4Vec) -> Lane4Vec {
+    return Lane4Vec {
+        v0: a.v0 * b.v0 + c.v0,
+        v1: a.v1 * b.v1 + c.v1,
+        v2: a.v2 * b.v2 + c.v2,
+        v3: a.v3 * b.v3 + c.v3,
+    };
+}
+
+pub fn lane4_shuffle_new(a: i64, b: i64, c: i64, d: i64) -> Lane4Shuffle {
+    return Lane4Shuffle {
+        v0: a,
+        v1: b,
+        v2: c,
+        v3: d,
+    };
+}
+
+pub fn lane4_shuffle_v0(l: Lane4Shuffle) -> i64 {
+    return l.v0;
+}
+
+pub fn lane4_shuffle_v3(l: Lane4Shuffle) -> i64 {
+    return l.v3;
+}
+
+pub fn lane4_shuffle_reverse(l: Lane4Shuffle) -> Lane4Shuffle {
+    return Lane4Shuffle {
+        v0: l.v3,
+        v1: l.v2,
+        v2: l.v1,
+        v3: l.v0,
+    };
+}
+
+pub fn lane4_shuffle_rotate_left(l: Lane4Shuffle) -> Lane4Shuffle {
+    return Lane4Shuffle {
+        v0: l.v1,
+        v1: l.v2,
+        v2: l.v3,
+        v3: l.v0,
+    };
+}
+
+pub fn lane4_new(a: i64, b: i64, c: i64, d: i64) -> Lane4 {
+    return Lane4 {
+        v0: a,
+        v1: b,
+        v2: c,
+        v3: d,
+    };
+}
+
+pub fn lane4_splat(val: i64) -> Lane4 {
+    return Lane4 {
+        v0: val,
+        v1: val,
+        v2: val,
+        v3: val,
+    };
+}
+
+pub fn lane4_sum(l: Lane4) -> i64 {
+    return l.v0 + l.v1 + l.v2 + l.v3;
+}
+
+pub fn lane4_add(a: Lane4, b: Lane4) -> Lane4 {
+    return Lane4 {
+        v0: a.v0 + b.v0,
+        v1: a.v1 + b.v1,
+        v2: a.v2 + b.v2,
+        v3: a.v3 + b.v3,
+    };
+}
+
+pub fn lane_mask4_new(a: bool, b: bool, c: bool, d: bool) -> LaneMask4 {
+    return LaneMask4 {
+        m0: a,
+        m1: b,
+        m2: c,
+        m3: d,
+    };
+}
+
+pub fn lane_mask4_all_true(m: LaneMask4) -> bool {
+    return m.m0 && m.m1 && m.m2 && m.m3;
+}
+
+pub fn lane_mask4_any_true(m: LaneMask4) -> bool {
+    return m.m0 || m.m1 || m.m2 || m.m3;
+}
+
+pub fn lane_mask4_count_true(m: LaneMask4) -> i64 {
+    var count = 0;
+    if m.m0 { count = count + 1; }
+    if m.m1 { count = count + 1; }
+    if m.m2 { count = count + 1; }
+    if m.m3 { count = count + 1; }
+    return count;
+}
+
+pub fn atomic_new(init: i64) -> AtomicI64 {
+    return AtomicI64 { cell: cell_new(init) };
+}
+
+pub fn atomic_load_relaxed(a: AtomicI64) -> i64 {
+    return cell_load(a.cell);
+}
+
+pub fn atomic_store_relaxed(a: AtomicI64, new_val: i64) -> AtomicI64 {
+    cell_store(a.cell, new_val);
+    return a;
+}
+
+pub fn atomic_add_relaxed(a: AtomicI64, delta: i64) -> AtomicI64 {
+    let _ = cell_add(a.cell, delta);
+    return a;
+}
+
+impl Send for i64 {
+    fn mark_send(x: i64) -> bool {
+        return true;
+    }
+}
+impl Sync for i64 {
+    fn mark_sync(x: i64) -> bool {
+        return true;
+    }
+}
+impl Send for bool {
+    fn mark_send(x: bool) -> bool {
+        return true;
+    }
+}
+impl Sync for bool {
+    fn mark_sync(x: bool) -> bool {
+        return true;
+    }
+}

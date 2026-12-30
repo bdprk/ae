@@ -1,4 +1,4 @@
-use "../std/std/path.ae";
+use "../std/os/path.ae";
 
 fn main() {
     assert(join_clean("src", "main.ae") == "src/main.ae");

@@ -1,7 +1,7 @@
 // Generated from GraphemeBreakTest-18.0.0.txt by scripts/generate_unicode_tables.py.
 // Every official UAX #29 grapheme break test case is checked for cluster count and every cluster boundary.
 
-use "std/core/unicode_width.ae";
+use "../../std/core/str.ae";
 
 fn cp(value: i64) -> string {
     return to_string(value as u32 as char);

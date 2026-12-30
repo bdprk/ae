@@ -1,4 +1,4 @@
-use "../std/std/mime.ae";
+use "../std/os/path.ae";
 
 fn main() {
     assert(mime_from_path("index.html") == "text/html; charset=utf-8");

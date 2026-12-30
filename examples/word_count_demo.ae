@@ -1,4 +1,4 @@
-use "../std/std/word_count.ae";
+use "../std/core/ops.ae";
 
 fn main() {
     let counts = word_counts("red blue red green red");

@@ -1,4 +1,4 @@
-use "../std/std/checksum.ae";
+use "../std/core/hash.ae";
 
 fn main() {
     // Known RFC 1950 test vector: Adler-32("Wikipedia") == 0x11E60398 == 300286872

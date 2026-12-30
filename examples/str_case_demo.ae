@@ -1,4 +1,4 @@
-use "../std/std/str.ae";
+use "../std/alloc/string.ae";
 
 fn main() {
     assert(to_ascii_lower("Hello_AE-2026!") == "hello_ae-2026!");

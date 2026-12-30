@@ -1,5 +1,5 @@
 // B10: the concrete `BufReader` type over the same chunked reader state.
-use "../../std/std/io/reader.ae";
+use "../../std/os/io.ae";
 
 fn main() {
     var reader = buf_reader_new("ab\ncd", 2, 4);

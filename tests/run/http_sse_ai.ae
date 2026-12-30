@@ -1,5 +1,5 @@
-use "../../std/std/http.ae";
-use "../../std/core/json_value.ae";
+use "../../std/os/net.ae";
+use "../../std/os/json.ae";
 
 fn main() {
     var parser = sse_new();

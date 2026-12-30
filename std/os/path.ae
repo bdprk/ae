@@ -1,0 +1,308 @@
+// std/os/path.ae
+// Consolidated from: path.ae, mime.ae
+// Pure file-extension to MIME Content-Type lookup for HTTP servers and APIs.
+
+// std/std/path.ae
+// Hosted path surface (P4.3): separator-aware inspection and editing over the
+// byte-level path builtins (`path_join`, `path_name`, `path_parent`). Paths are
+// UTF-8 strings; the helpers scan bytes only where a separator or dot decides
+// the split, and never cut a multi-byte character.
+
+// 47 is '/', 92 is '\\', 46 is '.', 58 is ':'.
+fn path_byte_is_separator(b: i64) -> bool {
+    return b == 47 || b == 92;
+}
+
+/// An absolute path starts at a separator, at a drive letter followed by a
+/// separator (`C:\` or `C:/`), or at a UNC prefix. Drive-relative forms such
+/// as `C:foo` are not absolute.
+#[stable]
+pub fn is_absolute(path: &string) -> bool {
+    let size = len(path);
+    if size == 0 {
+        return false;
+    }
+    let raw = bytes(path);
+    if path_byte_is_separator(raw[0]) {
+        return true;
+    }
+    let first = raw[0];
+    let is_letter = (first >= 65 && first <= 90) || (first >= 97 && first <= 122);
+    return size >= 3 && is_letter && raw[1] == 58 && path_byte_is_separator(raw[2]);
+}
+
+/// The byte offset of the last separator, or -1. `path_name`/`path_parent` use
+/// the same rule in the runtime; this exposes it for the helpers below.
+#[stable]
+pub fn last_separator(path: &string) -> i64 {
+    let raw = bytes(path);
+    var at = len(path) - 1;
+    while at >= 0 {
+        if path_byte_is_separator(raw[at]) {
+            return at;
+        }
+        at = at - 1;
+    }
+    return -1;
+}
+
+/// The offset of the final extension dot in the last component, or -1. A dot
+/// at the start of a component (".gitignore") is a name, not an extension.
+#[stable]
+pub fn extension_offset(path: &string) -> i64 {
+    let raw = bytes(path);
+    let size = len(path);
+    var at = size - 1;
+    while at >= 0 {
+        let b = raw[at];
+        if b == 46 {
+            // Only a dot after the component start and not immediately after a
+            // separator counts.
+            if at == 0 || at == last_separator(path) + 1 {
+                return -1;
+            }
+            return at;
+        }
+        if path_byte_is_separator(b) {
+            return -1;
+        }
+        at = at - 1;
+    }
+    return -1;
+}
+
+/// The final extension without its dot ("txt"), or the empty string when the
+/// path has none.
+#[stable]
+pub fn extension(path: &string) -> string {
+    let dot = extension_offset(path);
+    if dot < 0 {
+        return "";
+    }
+    return slice(path, dot + 1, len(path));
+}
+
+/// The path without its final extension; the whole path when there is none.
+#[stable]
+pub fn without_extension(path: &string) -> string {
+    let dot = extension_offset(path);
+    if dot < 0 {
+        return slice(path, 0, len(path));
+    }
+    return slice(path, 0, dot);
+}
+
+/// Replace (or add) the final extension. An empty `ext` removes it.
+#[stable]
+pub fn with_extension(path: &string, ext: &string) -> string {
+    // The base is rebuilt per branch: the move in the first branch would
+    // otherwise poison the merge point (a documented conservative rule).
+    if len(ext) == 0 {
+        return without_extension(path);
+    }
+    return without_extension(path) + "." + ext;
+}
+
+/// Split into components, dropping empty segments so repeated or trailing
+/// separators do not produce empty names. An absolute path keeps a leading "/"
+/// component so joining the pieces cannot silently lose it.
+#[stable]
+pub fn components(path: &string) -> vec[string] {
+    var parts = strvec_new();
+    let raw = bytes(path);
+    let size = len(path);
+    if size > 0 && path_byte_is_separator(raw[0]) {
+        push(parts, "/");
+    }
+    var at = 0;
+    var start = 0;
+    while at <= size {
+        let end = at == size || path_byte_is_separator(raw[at]);
+        if end {
+            if at > start {
+                push(parts, slice(path, start, at));
+            }
+            start = at + 1;
+        }
+        at = at + 1;
+    }
+    return parts;
+}
+
+/// The final component without its extension ("a/b.txt" -> "b"); a name with
+/// no dot is its own stem, and a leading dot (".gitignore") is part of the
+/// name.
+#[stable]
+pub fn stem(path: &string) -> string {
+    // The dot is found on the whole path (a dot in a parent directory does not
+    // count, because `extension_offset` stops at a separator), then the name
+    // starts after the last separator before it.
+    let dot = extension_offset(path);
+    if dot < 0 {
+        return path_name(path);
+    }
+    let raw = bytes(path);
+    var start = dot;
+    while start > 0 && !path_byte_is_separator(raw[start - 1]) {
+        start = start - 1;
+    }
+    return slice(path, start, dot);
+}
+
+/// Collapse "." and ".." segments and repeated separators. The result uses
+/// "/" on every platform (Windows accepts it), keeps a leading separator or
+/// drive prefix, and never resolves ".." past a root: a drive letter counts as
+/// one.
+#[stable]
+pub fn normalize(path: &string) -> string {
+    if len(path) == 0 {
+        return "";
+    }
+    let parts = components(path);
+    var absolute = false;
+    var index = 0;
+    if len(parts) > 0 && parts[0] == "/" {
+        absolute = true;
+        index = 1;
+    }
+    var drive = "";
+    if index < len(parts) && len(parts[index]) == 2 && slice(parts[index], 1, 2) == ":" {
+        drive = slice(parts[index], 0, 2);
+        index = index + 1;
+        absolute = true;
+    }
+    var stack = strvec_new();
+    var at = index;
+    while at < len(parts) {
+        let part = parts[at];
+        if part == "." {
+            // A current-directory segment contributes nothing.
+        } else if part == ".." {
+            // The parent of a ".." is another ".."; the parent of anything else
+            // is a pop unless the stack is at a root.
+            var parent_is_dotdot = false;
+            if len(stack) > 0 {
+                let last = stack[len(stack) - 1];
+                parent_is_dotdot = last == "..";
+            }
+            if len(stack) > 0 && !parent_is_dotdot {
+                pop(stack);
+            } else if !absolute {
+                push(stack, "..");
+            }
+        } else {
+            push(stack, slice(part, 0, len(part)));
+        }
+        at = at + 1;
+    }
+    // The vector join builds the body without a string append per segment:
+    // `body += stack[i]` is a shape the body route does not take.
+    let body = join(stack, "/");
+    // Rebuild the root: a drive prefix carries its own separator, an absolute
+    // path keeps the leading "/", a relative one has no prefix.
+    var prefix = "";
+    if len(drive) > 0 {
+        prefix = drive + "/";
+    } else if absolute {
+        prefix = "/";
+    }
+    if len(prefix) == 0 && len(body) == 0 {
+        return ".";
+    }
+    return prefix + body;
+}
+
+// Pure cross-platform path manipulation helpers (`join`, `basename`, `dirname`, `ext`).
+
+fn last_slash(p: &string) -> i64 {
+    let n = len(p);
+    var i = n - 1;
+    while i >= 0 {
+        let ch = slice(p, i, i + 1);
+        if ch == "/" || ch == "\\" {
+            return i;
+        }
+        i = i - 1;
+    }
+    return -1;
+}
+
+/// Join two path segments with `/`, avoiding duplicate separators.
+#[stable]
+pub fn join_clean(a: &string, b: &string) -> string {
+    if len(a) == 0 { return to_string(b); }
+    if len(b) == 0 { return to_string(a); }
+    var out = to_string(a);
+    let has_slash = ends_with(a, "/") || ends_with(a, "\\");
+    let b_starts = starts_with(b, "/") || starts_with(b, "\\");
+    if has_slash && b_starts {
+        out += to_string(slice(b, 1, len(b)));
+    } else if !has_slash && !b_starts {
+        out += "/";
+        out += to_string(b);
+    } else {
+        out += to_string(b);
+    }
+    return out;
+}
+
+/// Return the final file/directory component of `p`.
+#[stable]
+pub fn path_basename(p: &string) -> string {
+    let pos = last_slash(p);
+    if pos < 0 { return to_string(p); }
+    return to_string(slice(p, pos + 1, len(p)));
+}
+
+/// Return the parent directory of `p`, or `"."` when there is no separator.
+#[stable]
+pub fn path_dirname(p: &string) -> string {
+    let pos = last_slash(p);
+    if pos < 0 { return "."; }
+    if pos == 0 { return "/"; }
+    return to_string(slice(p, 0, pos));
+}
+
+/// Return the file extension without leading `.`, or `""` when absent.
+#[stable]
+pub fn path_ext(p: &string) -> string {
+    let base = path_basename(p);
+    let n = len(base);
+    var i = n - 1;
+    while i > 0 {
+        if slice(base, i, i + 1) == "." {
+            return to_string(slice(base, i + 1, n));
+        }
+        i = i - 1;
+    }
+    return "";
+}
+
+/// Return the standard MIME Content-Type for `path` based on its extension,
+/// defaulting to `"application/octet-stream"`.
+#[stable]
+pub fn mime_from_path(path: &string) -> string {
+    let ext = path_ext(path);
+    if ext == "html" || ext == "htm" { return "text/html; charset=utf-8"; }
+    if ext == "css" { return "text/css; charset=utf-8"; }
+    if ext == "js" || ext == "mjs" { return "application/javascript; charset=utf-8"; }
+    if ext == "json" { return "application/json; charset=utf-8"; }
+    if ext == "txt" || ext == "md" || ext == "ae" { return "text/plain; charset=utf-8"; }
+    if ext == "csv" { return "text/csv; charset=utf-8"; }
+    if ext == "svg" { return "image/svg+xml"; }
+    if ext == "png" { return "image/png"; }
+    if ext == "jpg" || ext == "jpeg" { return "image/jpeg"; }
+    if ext == "wasm" { return "application/wasm"; }
+    if ext == "pdf" { return "application/pdf"; }
+    if ext == "zip" { return "application/zip"; }
+    if ext == "gz" { return "application/gzip"; }
+    if ext == "xml" { return "application/xml"; }
+    if ext == "webp" { return "image/webp"; }
+    if ext == "gif" { return "image/gif"; }
+    if ext == "ico" { return "image/x-icon"; }
+    if ext == "mp3" { return "audio/mpeg"; }
+    if ext == "mp4" { return "video/mp4"; }
+    if ext == "woff2" { return "font/woff2"; }
+    if ext == "ttf" { return "font/ttf"; }
+    return "application/octet-stream";
+}

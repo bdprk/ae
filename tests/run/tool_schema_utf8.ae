@@ -1,5 +1,5 @@
-use "std/std/tool.ae";
-use "std/core/json_value.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/json.ae";
 
 fn main() {
     var spec = tool_spec_new("tool\t\"x\"", "desc\n中文");

@@ -1,4 +1,4 @@
-use "std/std/agent.ae";
+use "../../std/os/tool.ae";
 
 fn main() {
     let stderr = "compiling...\nae: src/main.ae:42:10: unknown variable 'foo'\nwarning: ignored\nae: std/std/fs.ae:7:3: type mismatch\n";

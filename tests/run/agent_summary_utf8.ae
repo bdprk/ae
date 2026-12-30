@@ -1,5 +1,5 @@
-use "std/std/agent.ae";
-use "std/core/utf8.ae";
+use "../../std/os/tool.ae";
+use "../../std/core/utf8.ae";
 
 fn main() {
     let clipped = summary_clip_line("中文测试", 8);

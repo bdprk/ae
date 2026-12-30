@@ -6,23 +6,23 @@
 // tools through `Vec[dyn Tool]`, records the bounded multi-turn loop in a
 // JSONL session, and renders one differential terminal frame.
 
-use "../std/std/fs.ae";
-use "../std/std/env.ae";
-use "../std/std/log.ae";
-use "../std/std/gitignore.ae";
-use "../std/std/proc.ae";
-use "../std/std/sync/cancel.ae";
-use "../std/std/http.ae";
-use "../std/net/tcp.ae";
-use "../std/net/http.ae";
-use "../std/net/http.ae";
-use "../std/core/json_value.ae";
-use "../std/std/json.ae";
-use "../std/std/term.ae";
-use "../std/std/text.ae";
-use "../std/std/edit_patch.ae";
-use "../std/std/code_search.ae";
-use "../std/std/agent.ae";
+use "../std/os/fs.ae";
+use "../std/os/env.ae";
+use "../std/os/log.ae";
+use "../std/os/tool.ae";
+use "../std/os/proc.ae";
+use "../std/os/sync.ae";
+use "../std/os/net.ae";
+use "../std/os/net.ae";
+use "../std/os/net.ae";
+use "../std/os/net.ae";
+use "../std/os/json.ae";
+use "../std/os/json.ae";
+use "../std/os/term.ae";
+use "../std/os/tool.ae";
+use "../std/os/tool.ae";
+use "../std/os/tool.ae";
+use "../std/os/tool.ae";
 
 trait Tool {
     fn name(&self) -> string;

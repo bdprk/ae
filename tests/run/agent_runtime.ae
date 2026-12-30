@@ -1,9 +1,9 @@
-use "std/net/tcp.ae";
-use "std/net/http.ae";
-use "std/std/agent.ae";
-use "std/std/provider.ae";
-use "std/std/sync/cancel.ae";
-use "std/core/json_value.ae";
+use "../../std/os/net.ae";
+use "../../std/os/net.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/sync.ae";
+use "../../std/os/json.ae";
 
 struct EchoTool {}
 impl AgentTool for EchoTool {

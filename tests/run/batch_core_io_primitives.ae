@@ -1,5 +1,5 @@
-use "../../std/core/stream_chunk.ae";
-use "../../std/std/io.ae";
+use "../../std/core/iter.ae";
+use "../../std/os/io.ae";
 
 fn main() {
     let c0 = stream_chunk_new(0, 1024, false);

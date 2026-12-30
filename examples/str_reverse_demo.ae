@@ -1,4 +1,4 @@
-use "../std/std/str.ae";
+use "../std/alloc/string.ae";
 
 fn main() {
     assert(reverse_ascii("abcdef") == "fedcba");

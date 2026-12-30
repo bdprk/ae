@@ -1,6 +1,6 @@
-use "std/std/agent.ae";
-use "std/std/fs.ae";
-use "std/core/json_value.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/fs.ae";
+use "../../std/os/json.ae";
 
 fn main() {
     let path = "ae_approval_test.json";

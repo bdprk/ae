@@ -3,7 +3,7 @@
 // through unchanged. The missing-variable message is not printed because the
 // interpreter and the compiled runtime spell it differently (documented
 // boundary); the result shape is what the module promises.
-use "../../std/std/env.ae";
+use "../../std/os/env.ae";
 
 fn main() {
     let missing = env_get("AE_DEFINITELY_MISSING_VARIABLE");

@@ -1,6 +1,6 @@
 // first_or returns an owned T, so its element must be Copy. A string-vector
 // element is a view and cannot be returned by value; the call is rejected.
-use "std/core/vec_utils.ae";
+use "../../std/core/collections.ae";
 fn main() {
     let words = Vec["a", "b"];
     print(first_or(&words, "z"));

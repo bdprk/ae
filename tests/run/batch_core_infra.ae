@@ -1,7 +1,6 @@
-use "../../std/core/version.ae";
+use "../../std/os/codec.ae";
 use "../../std/core/collections.ae";
-use "../../std/core/metric.ae";
-use "../../std/core/throttle.ae";
+use "../../std/core/time.ae";
 
 fn main() {
     let v1 = semver_new(1, 2, 3);
@@ -29,10 +28,10 @@ fn main() {
     let g3 = metric_record(g2_b, 90);
     assert(metric_peak_val(g3) == 90);
 
-    let b0 = bucket_new(10);
+    let b0 = bucket_state_new(10);
     assert(bucket_has_tokens(b0, 5));
 
-    let b_temp = bucket_new(10);
+    let b_temp = bucket_state_new(10);
     let b1 = bucket_consume(b_temp, 8);
     assert(b1.tokens == 2);
     assert(!bucket_has_tokens(b1, 5));

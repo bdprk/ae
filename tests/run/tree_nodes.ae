@@ -1,6 +1,6 @@
 // binarytrees prep: build a 3-level tree with null sentinels, recursive
 // sum, check, recursive free.
-use "../../std/alloc/bridge.ae";
+use "../../std/alloc/allocator.ae";
 
 #[repr(C)]
 pub struct Node {

@@ -1,0 +1,322 @@
+// std/os/proc.ae
+// Consolidated from: proc.ae, pty.ae, process.ae, pipe_state.ae
+// A child process with three independent streams.
+//
+// `proc_start` runs a shell command with its own stdin pipe and one reader
+// thread per output pipe, so a child that fills stderr never blocks a
+// stdout read. The child runs in its own process group: `terminate` signals
+// the group, and `Drop` kills and reaps whatever is still running.
+// A child process on a pseudo-terminal.
+// The runtime opens a pty pair, puts the child on the slave side as its
+// controlling terminal, and keeps the master for the parent. Both directions
+// share the master descriptor, so `read` returns whatever the child wrote and
+// `write` feeds its input. `resize` changes the window size the child sees.
+// Hosted process surface (P4.3): the program's own arguments, its exit, and a
+// child process. The compiler builtins stay the runtime implementation.
+// IPC anonymous pipe read/write channel state primitives for Tier 3 std.
+
+use "sync.ae";
+use "../core/time.ae";
+
+pub struct Child {
+    handle: i64,
+}
+
+impl Child {
+    /// Read up to `limit` bytes from the child's stdout. An empty string
+    /// marks end of stream.
+    pub fn stdout(&self, limit: i64) -> string {
+        return proc_read(self.handle, 1, limit);
+    }
+    /// Read up to `limit` bytes from the child's stderr.
+    pub fn stderr(&self, limit: i64) -> string {
+        return proc_read(self.handle, 2, limit);
+    }
+    /// Wait for stdout readiness without consuming bytes.
+    pub fn wait_stdout(&self, timeout_ms: i64) -> bool {
+        return proc_wait_read(self.handle, 1, timeout_ms) == 1;
+    }
+    /// Wait for stderr readiness without consuming bytes.
+    pub fn wait_stderr(&self, timeout_ms: i64) -> bool {
+        return proc_wait_read(self.handle, 2, timeout_ms) == 1;
+    }
+    /// Wait for stdout readiness while observing `token`.
+    pub fn wait_stdout_cancel(&self, token: atomic, timeout_ms: i64) -> CancelWait {
+        return proc_wait_read_cancel(self.handle, 1, token, timeout_ms);
+    }
+    /// Wait for stderr readiness while observing `token`.
+    pub fn wait_stderr_cancel(&self, token: atomic, timeout_ms: i64) -> CancelWait {
+        return proc_wait_read_cancel(self.handle, 2, token, timeout_ms);
+    }
+    /// The opaque runtime handle, for event-loop adapters.
+    pub fn handle_for_cancel(&self) -> i64 {
+        return self.handle;
+    }
+    /// Write to the child's stdin; returns the bytes written.
+    pub fn write(&self, text: &string) -> i64 {
+        return proc_write(self.handle, text);
+    }
+    /// Wait for the child and return its exit code (128 + signal number when
+    /// it was killed).
+    pub fn finish(&mut self) -> i64 {
+        return proc_wait(self.handle);
+    }
+    /// Kill the child's process group and reap it.
+    pub fn terminate(&mut self) -> i64 {
+        return proc_kill(self.handle);
+    }
+    /// Release the session now; a later drop is a no-op.
+    pub fn close(&mut self) -> () {
+        let _closed = proc_close(self.handle);
+        self.handle = 0;
+    }
+}
+
+impl Drop for Child {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            let _closed = proc_close(self.handle);
+            self.handle = 0;
+        }
+    }
+}
+
+pub struct ProcOutput {
+    stdout: string,
+    stderr: string,
+    exit_code: i64,
+    timed_out: bool,
+    cancelled: bool,
+}
+
+pub struct Pty {
+    handle: i64,
+}
+
+pub enum PipeChannelState {
+    Open,
+    Broken,
+    Closed,
+}
+
+extern "C" fn ae_proc_wait_read_ffi(handle: i64, which: i64, timeout_ms: i64) -> i64;
+
+/// Whether a child stream has bytes ready or has reached end of stream.
+/// Returns 0 when the wait timed out, and -1 for a closed handle.
+#[stable]
+pub fn proc_wait_read(handle: i64, which: i64, timeout_ms: i64) -> i64 {
+    var ready = 0;
+    unsafe { ready = ae_proc_wait_read_ffi(handle, which, timeout_ms); }
+    return ready;
+}
+
+/// Wait for a child stream while observing a cancellation token. The budget
+/// is checked in 50ms slices so a UI event loop can interrupt a pending read
+/// without closing the process.
+#[stable]
+pub fn proc_wait_read_cancel(handle: i64, which: i64, token: atomic, timeout_ms: i64) -> CancelWait {
+    if cancel_is_set(token) {
+        return CancelWait::Cancelled;
+    }
+    let started = monotonic_millis();
+    var remaining = timeout_ms;
+    loop {
+        var wait_ms = 50;
+        if remaining >= 0 && remaining < wait_ms {
+            wait_ms = remaining;
+        }
+        let ready = proc_wait_read(handle, which, wait_ms);
+        if ready == 1 {
+            return CancelWait::Ready;
+        }
+        if ready < 0 {
+            return CancelWait::Closed;
+        }
+        if cancel_is_set(token) {
+            return CancelWait::Cancelled;
+        }
+        if timeout_ms >= 0 {
+            remaining = timeout_ms - (monotonic_millis() - started);
+            if remaining <= 0 {
+                return CancelWait::TimedOut;
+            }
+        }
+    }
+    return CancelWait::TimedOut;
+}
+
+/// Start `command` through the platform shell (`/bin/sh -c`).
+#[stable]
+pub fn proc_start(command: &string) -> Child {
+    return Child { handle: proc_spawn(command) };
+}
+
+/// Run `command`, capturing stdout and stderr without deadlocking, and
+/// terminating the child's process group if `token` is cancelled or
+/// `timeout_ms` elapses (pass a negative timeout for no limit).
+#[stable]
+pub fn proc_run_cancel(command: &string, token: atomic, timeout_ms: i64) -> ProcOutput {
+    if cancel_is_set(token) {
+        return ProcOutput {
+            stdout: "",
+            stderr: "",
+            exit_code: -1,
+            timed_out: false,
+            cancelled: true,
+        };
+    }
+    var child = proc_start(command);
+    let started = monotonic_millis();
+    var out_buf = "";
+    var err_buf = "";
+    var out_eof = false;
+    var err_eof = false;
+    var timed_out = false;
+    var cancelled = false;
+    while !out_eof || !err_eof {
+        if cancel_is_set(token) {
+            cancelled = true;
+            let _killed = child.terminate();
+            break;
+        }
+        if timeout_ms >= 0 && (monotonic_millis() - started) >= timeout_ms {
+            timed_out = true;
+            let _killed = child.terminate();
+            break;
+        }
+        if !out_eof {
+            let ready = proc_wait_read(child.handle, 1, 10);
+            if ready == 1 {
+                let chunk = child.stdout(4096);
+                if len(chunk) == 0 {
+                    out_eof = true;
+                } else {
+                    out_buf += chunk;
+                }
+            } else if ready < 0 {
+                out_eof = true;
+            }
+        }
+        if !err_eof {
+            let ready = proc_wait_read(child.handle, 2, 10);
+            if ready == 1 {
+                let chunk = child.stderr(4096);
+                if len(chunk) == 0 {
+                    err_eof = true;
+                } else {
+                    err_buf += chunk;
+                }
+            } else if ready < 0 {
+                err_eof = true;
+            }
+        }
+    }
+    var code = -1;
+    if !cancelled && !timed_out {
+        code = child.finish();
+    }
+    child.close();
+    return ProcOutput {
+        stdout: out_buf,
+        stderr: err_buf,
+        exit_code: code,
+        timed_out: timed_out,
+        cancelled: cancelled,
+    };
+}
+
+/// Start `command` on a pseudo-terminal through the platform shell.
+#[stable]
+pub fn pty_start(command: &string) -> Pty {
+    return Pty { handle: proc_spawn_pty(command) };
+}
+
+/// The program's own command line, including the program name at index 0.
+#[stable]
+pub fn argv() -> vec[string] {
+    return args();
+}
+
+/// Terminate with `code`. This is the same exit the runtime's `exit` performs:
+/// the status is the process's, and no destructor runs.
+#[stable]
+pub fn exit_with(code: i64) {
+    exit(code);
+}
+
+/// Run a child program. The argument vector is consumed (the child owns its
+/// copy); stdout and stderr arrive as one stream in write order, and a non-zero
+/// exit status is a successful `Ok` carrying that status.
+#[stable]
+pub fn launch(program: &string, arguments: vec[string]) -> CommandResult {
+    return run_command(program, arguments);
+}
+
+/// A convenience for the common "no arguments" case.
+#[stable]
+pub fn launch_plain(program: &string) -> CommandResult {
+    // `run_command` takes a bare vector variable, not an expression.
+    let empty = strvec_new();
+    return run_command(program, empty);
+}
+
+pub fn pipe_state_can_write(s: PipeChannelState) -> bool {
+    var r = false;
+    match s {
+        PipeChannelState::Open => { r = true; }
+        PipeChannelState::Broken => {}
+        PipeChannelState::Closed => {}
+    }
+    return r;
+}
+
+pub fn pipe_state_can_read(s: PipeChannelState) -> bool {
+    var r = false;
+    match s {
+        PipeChannelState::Open => { r = true; }
+        PipeChannelState::Broken => {}
+        PipeChannelState::Closed => {}
+    }
+    return r;
+}
+
+impl Pty {
+    /// Read up to `limit` bytes the child wrote; an empty string marks end of
+    /// stream.
+    pub fn read(&self, limit: i64) -> string {
+        return proc_read(self.handle, 1, limit);
+    }
+    /// Write to the child's input.
+    pub fn write(&self, text: &string) -> i64 {
+        return proc_write(self.handle, text);
+    }
+    /// The opaque runtime handle, for readiness and event-loop adapters.
+    pub fn handle_for_cancel(&self) -> i64 {
+        return self.handle;
+    }
+    /// Set the terminal window size the child sees.
+    pub fn resize(&mut self, rows: i64, cols: i64) -> i64 {
+        return proc_pty_resize(self.handle, rows, cols);
+    }
+    /// Wait for the child and return its exit code.
+    pub fn finish(&mut self) -> i64 {
+        return proc_wait(self.handle);
+    }
+    /// Kill the child's process group and reap it.
+    pub fn terminate(&mut self) -> i64 {
+        return proc_kill(self.handle);
+    }
+    /// Release the session now; a later drop is a no-op.
+    pub fn close(&mut self) -> () {
+        let _closed = proc_close(self.handle);
+        self.handle = 0;
+    }
+}
+impl Drop for Pty {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            let _closed = proc_close(self.handle);
+            self.handle = 0;
+        }
+    }
+}

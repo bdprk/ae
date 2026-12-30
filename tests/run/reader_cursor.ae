@@ -1,5 +1,5 @@
 // covers: R:stdlib.implemented-surfaces
-use "../../std/std/io/file_reader.ae";
+use "../../std/os/io.ae";
 
 fn main() {
     // Self-contained: a unique name in the working directory, like

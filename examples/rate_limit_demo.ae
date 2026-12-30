@@ -1,4 +1,4 @@
-use "../std/std/rate_limit.ae";
+use "../std/os/rate_limit.ae";
 
 fn main() {
     var b = bucket_new(2, 1, 0);

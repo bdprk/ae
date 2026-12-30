@@ -1,7 +1,8 @@
 // P4.3 hosted `std/fs`: the named surface over the compiler's filesystem
 // builtins. One round trip exercises create/write/append/read/rename/copy/
 // list/info/remove/rmdir through the module, plus the error classifier.
-use "../../std/std/fs.ae";
+use "../../std/os/fs.ae";
+use "../../std/os/io.ae";
 
 fn run() -> i64 {
     let dir = "ae-fs-module";

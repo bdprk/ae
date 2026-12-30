@@ -1,5 +1,5 @@
-use "std/std/pty.ae";
-use "std/std/proc.ae";
+use "../../std/os/proc.ae";
+use "../../std/os/proc.ae";
 
 fn is_windows() -> bool {
     match env("OS") {

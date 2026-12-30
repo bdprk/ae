@@ -2,7 +2,7 @@
 // tests/run/string_utils.ae
 // replace / repeat / padding / counting / prefix-suffix / reverse search
 // over borrowed views.
-use "../../std/core/string_utils.ae";
+use "../../std/core/str.ae";
 
 fn main() {
     print(replace_all("a-b-c", "-", "+"));

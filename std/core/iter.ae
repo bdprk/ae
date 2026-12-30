@@ -1,5 +1,12 @@
 // std/core/iter.ae
+// Consolidated from: iter.ae, chunk_wire.ae, ring_buffer.ae, sliding_window.ae, stream.ae, stream_chunk.ae
 // Core Iterator Trait Specification & Range Iterator (M1.8)
+// Wire framing header with payload length and CRC-16 checksum primitives.
+// Fixed-capacity circular ring buffer over i64 with wrap-around indexing.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+// Conceptual fixed sliding window average and sum accumulator primitives for ae core.
+// Core Stream State & Flow Control Flags (M1.4 / M3.2)
+// Stream chunk size calculation and fragmentation split primitives for I/O.
 
 /// The advancing protocol: `next` yields the next value, or `None` at the
 /// end.
@@ -13,6 +20,59 @@ pub trait Iterator {
 pub struct Range {
     current: i64,
     end: i64,
+}
+
+// One element paired with its position. `iter_enumerate` is generic over the
+// element type; the string convenience form below covers the view-bound
+// element family the generic body cannot copy into a struct field.
+/// One element paired with its zero-based position.
+#[stable]
+pub struct Indexed[T] {
+    index: i64,
+    value: T,
+}
+
+/// One string element paired with its zero-based position.
+#[stable]
+pub struct IndexedStr {
+    index: i64,
+    value: string,
+}
+
+pub struct WireFrameHeader {
+    magic: i64,
+    payload_len: i64,
+    checksum: i64,
+}
+
+/// Fixed-capacity circular ring buffer storing `i64` values.
+pub struct RingBuffer {
+    data: Vec[i64],
+    head: i64,
+    tail: i64,
+    len: i64,
+    cap: i64,
+}
+
+pub struct WindowAccumulator4 {
+    v0: i64,
+    v1: i64,
+    v2: i64,
+    v3: i64,
+    count: i64,
+}
+
+pub enum StreamState {
+    Open,
+    Eof,
+    Closed,
+    Faulted,
+}
+
+pub struct StreamChunk {
+    offset: i64,
+    size: i64,
+    is_last: bool,
 }
 
 impl Iterator for Range {
@@ -75,6 +135,7 @@ pub fn range_next(r: &mut Range) -> Option[i64] {
 pub fn range_collect(r: &mut Range) -> Vec[i64] {
     return r.collect_remaining();
 }
+
 // i64 convenience wrappers. The implementation lives in the generic
 // adapters below; these only pin the instantiation for the common element
 // type.
@@ -157,16 +218,6 @@ pub fn iter_filter_str(values: Vec[string], keep: fn(&string) -> bool) -> Vec[st
     return out;
 }
 
-// One element paired with its position. `iter_enumerate` is generic over the
-// element type; the string convenience form below covers the view-bound
-// element family the generic body cannot copy into a struct field.
-/// One element paired with its zero-based position.
-#[stable]
-pub struct Indexed[T] {
-    index: i64,
-    value: T,
-}
-
 /// Pair each element with its zero-based position.
 #[stable]
 pub fn iter_enumerate[T](values: Vec[T]) -> Vec[Indexed[T]] {
@@ -177,13 +228,6 @@ pub fn iter_enumerate[T](values: Vec[T]) -> Vec[Indexed[T]] {
         index = index + 1;
     }
     return out;
-}
-
-/// One string element paired with its zero-based position.
-#[stable]
-pub struct IndexedStr {
-    index: i64,
-    value: string,
 }
 
 /// Pair each string element with its zero-based position, copying it.
@@ -268,4 +312,185 @@ pub fn iter_chain[T](left: Vec[T], right: Vec[T]) -> Vec[T] {
         push(out, value);
     }
     return out;
+}
+
+pub fn wire_frame_header_new(total_len: i64, csum: i64) -> WireFrameHeader {
+    return WireFrameHeader {
+        magic: 17767, // 'A' (65) * 256 + 'E' (69) = 16709
+        payload_len: total_len,
+        checksum: csum,
+    };
+}
+
+pub fn wire_frame_magic(h: WireFrameHeader) -> i64 {
+    return h.magic;
+}
+
+pub fn wire_frame_len(h: WireFrameHeader) -> i64 {
+    return h.payload_len;
+}
+
+pub fn wire_frame_checksum(h: WireFrameHeader) -> i64 {
+    return h.checksum;
+}
+
+pub fn wire_frame_is_valid_magic(h: WireFrameHeader) -> bool {
+    return h.magic == 17767;
+}
+
+/// Create an empty `RingBuffer` with the given `capacity` (clamped to >= 0).
+pub fn ring_new(capacity: i64) -> RingBuffer {
+    var cap = capacity;
+    if cap < 0 {
+        cap = 0;
+    }
+    var rb = RingBuffer {
+        data: vec[],
+        head: 0,
+        tail: 0,
+        len: 0,
+        cap: cap,
+    };
+    var i = 0;
+    while i < cap {
+        push(rb.data, 0);
+        i += 1;
+    }
+    return rb;
+}
+
+/// Push `val` to the back of `rb`. Returns `false` if `rb` is full.
+pub fn ring_push(rb: &mut RingBuffer, val: i64) -> bool {
+    if rb.len >= rb.cap {
+        return false;
+    }
+    rb.data[rb.tail] = val;
+    rb.tail = (rb.tail + 1) % rb.cap;
+    rb.len += 1;
+    return true;
+}
+
+/// Remove and return the front element of `rb`, or `None` if empty.
+pub fn ring_pop(rb: &mut RingBuffer) -> Option[i64] {
+    if rb.len == 0 {
+        return Option[i64]::None;
+    }
+    let val = rb.data[rb.head];
+    rb.head = (rb.head + 1) % rb.cap;
+    rb.len -= 1;
+    return Option[i64]::Some(val);
+}
+
+/// Return the front element of `rb` without removing it, or `None` if empty.
+pub fn ring_peek(rb: &RingBuffer) -> Option[i64] {
+    if rb.len == 0 {
+        return Option[i64]::None;
+    }
+    return Option[i64]::Some(rb.data[rb.head]);
+}
+
+/// Return the number of elements currently stored in `rb`.
+pub fn ring_len(rb: &RingBuffer) -> i64 {
+    return rb.len;
+}
+
+/// Return the maximum capacity of `rb`.
+pub fn ring_capacity(rb: &RingBuffer) -> i64 {
+    return rb.cap;
+}
+
+/// Return `true` if `rb` contains no elements.
+pub fn ring_is_empty(rb: &RingBuffer) -> bool {
+    return rb.len == 0;
+}
+
+/// Return `true` if `rb` has reached its capacity.
+pub fn ring_is_full(rb: &RingBuffer) -> bool {
+    return rb.len >= rb.cap;
+}
+
+/// Remove all elements from `rb`, resetting it to empty while keeping its capacity.
+pub fn ring_clear(rb: &mut RingBuffer) {
+    rb.head = 0;
+    rb.tail = 0;
+    rb.len = 0;
+}
+
+pub fn window4_new() -> WindowAccumulator4 {
+    return WindowAccumulator4 {
+        v0: 0,
+        v1: 0,
+        v2: 0,
+        v3: 0,
+        count: 0,
+    };
+}
+
+pub fn window4_count(w: WindowAccumulator4) -> i64 {
+    return w.count;
+}
+
+pub fn window4_push(w: WindowAccumulator4, next_val: i64) -> WindowAccumulator4 {
+    let next_count = w.count + 1;
+    return WindowAccumulator4 {
+        v0: w.v1,
+        v1: w.v2,
+        v2: w.v3,
+        v3: next_val,
+        count: next_count,
+    };
+}
+
+pub fn window4_sum(w: WindowAccumulator4) -> i64 {
+    return w.v0 + w.v1 + w.v2 + w.v3;
+}
+
+pub fn window4_average(w: WindowAccumulator4) -> i64 {
+    if w.count == 0 {
+        return 0;
+    }
+    if w.count < 4 {
+        let total = w.v0 + w.v1 + w.v2 + w.v3;
+        return total / w.count;
+    }
+    return (w.v0 + w.v1 + w.v2 + w.v3) / 4;
+}
+
+pub fn stream_is_readable(s: StreamState) -> bool {
+    var r = false;
+    match s {
+        StreamState::Open => { r = true; }
+        StreamState::Eof => {}
+        StreamState::Closed => {}
+        StreamState::Faulted => {}
+    }
+    return r;
+}
+
+pub fn stream_chunk_new(offset: i64, size: i64, is_last: bool) -> StreamChunk {
+    return StreamChunk {
+        offset: offset,
+        size: size,
+        is_last: is_last,
+    };
+}
+
+pub fn stream_chunk_offset(c: StreamChunk) -> i64 {
+    return c.offset;
+}
+
+pub fn stream_chunk_size(c: StreamChunk) -> i64 {
+    return c.size;
+}
+
+pub fn stream_chunk_is_last(c: StreamChunk) -> bool {
+    return c.is_last;
+}
+
+pub fn stream_chunk_next(c: StreamChunk, next_size: i64, is_final: bool) -> StreamChunk {
+    return StreamChunk {
+        offset: c.offset + c.size,
+        size: next_size,
+        is_last: is_final,
+    };
 }

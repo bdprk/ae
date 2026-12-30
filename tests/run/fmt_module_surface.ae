@@ -1,7 +1,7 @@
 // P4.4 hosted `std/fmt`: integer bases, padding and digit grouping. The
 // fixture pins the boundary widths (64-bit min/max in each base), the padding
 // rules and the grouping of negative values.
-use "../../std/std/fmt.ae";
+use "../../std/os/fmt.ae";
 
 fn body() -> i64 {
     assert(hex_i64(0, 0) == "0");

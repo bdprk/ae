@@ -1,4 +1,4 @@
-use "../std/std/circuit_breaker.ae";
+use "../std/os/tool.ae";
 
 fn main() {
     var cb = cb_new(2, 1000);

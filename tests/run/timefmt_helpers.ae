@@ -1,6 +1,6 @@
 // tests/run/timefmt_helpers.ae
 // UTC calendar and duration formatting from epoch seconds.
-use "../../std/core/timefmt.ae";
+use "../../std/core/fmt.ae";
 
 fn main() {
     print(format_date(0));

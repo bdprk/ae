@@ -1,6 +1,6 @@
 // tests/run/json_helpers.ae
 // JSON validation, escaping and composition over the path-query builtins.
-use "../../std/core/json.ae";
+use "../../std/os/json.ae";
 
 fn show(text: &string) {
     let verdict = validate(text);

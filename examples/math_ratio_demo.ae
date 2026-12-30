@@ -1,4 +1,4 @@
-use "../std/std/math.ae";
+use "../std/core/math.ae";
 
 fn main() {
     assert(percent_of(3, 4) == 75);

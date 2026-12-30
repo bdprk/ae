@@ -1,6 +1,6 @@
 // tests/run/ring_buffer_module.ae
 // Acceptance test for std/core/ring_buffer.ae across pure, --legacy, and interp.
-use "../../std/core/ring_buffer.ae";
+use "../../std/core/iter.ae";
 
 fn bool_str(b: bool) -> string {
     if b {

@@ -1,6 +1,6 @@
 // tests/run/udp_echo.ae
 // Native UDP: two loopback sockets exchange one datagram each way.
-use "../../std/net/udp.ae";
+use "../../std/os/net.ae";
 
 fn main() {
     let server = udp_socket(0);

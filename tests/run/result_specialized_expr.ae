@@ -1,4 +1,4 @@
-use "std/core/error.ae";
+use "../../std/os/error.ae";
 
 fn inner(x: i64) -> Result[i64, string] {
     if x < 0 {

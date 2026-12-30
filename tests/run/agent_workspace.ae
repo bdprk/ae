@@ -1,5 +1,5 @@
-use "std/std/agent.ae";
-use "std/std/fs.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/fs.ae";
 
 fn main() {
     let p = "ae_workspace_stamp_test.tmp";

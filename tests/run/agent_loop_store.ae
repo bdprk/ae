@@ -1,6 +1,6 @@
-use "std/std/agent.ae";
-use "std/std/fs.ae";
-use "std/std/sync/cancel.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/fs.ae";
+use "../../std/os/sync.ae";
 
 fn main() {
     let path = "ae_agent_loop_test.json";

@@ -1,7 +1,7 @@
 // tests/run/io_writer.ae
 // S4.2: the Write trait (Stdout, RawStdout, RawStderr, FileWriter) and the
 // file-backed BufWriter.
-use "../../std/std/io/writer.ae";
+use "../../std/os/io.ae";
 
 fn main() {
     let wrote = write_string[Stdout](stdout(), "hello");

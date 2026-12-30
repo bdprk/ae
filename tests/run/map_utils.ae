@@ -1,6 +1,6 @@
 // std/core/map_utils.ae: read-only lookups with caller-supplied defaults,
 // presence queries, and a value sum over a borrowed map.
-use "std/core/map_utils.ae";
+use "../../std/core/collections.ae";
 
 fn main() {
     var ints = map_new();

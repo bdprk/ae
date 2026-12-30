@@ -1,7 +1,7 @@
 // P4.3 hosted `std/process`: argv, exit and a child process through the
 // module. The child is one that cannot start, so the fixture is portable:
 // every host reports the failure as a CommandResult::Err.
-use "../../std/std/process.ae";
+use "../../std/os/proc.ae";
 
 fn body() -> i64 {
     // The fixture is invoked without program arguments, so argv holds the

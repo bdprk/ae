@@ -1,4 +1,4 @@
-use "std/core/unicode_width.ae";
+use "../../std/core/str.ae";
 
 fn cp(value: i64) -> string {
     return to_string(value as u32 as char);

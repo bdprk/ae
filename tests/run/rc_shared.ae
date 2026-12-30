@@ -2,7 +2,7 @@
 // live handles; the generic drop releases the slot exactly once when the
 // count reaches zero. `box_shared.ae` covers the same allocation shape for
 // Box; here the two handles stay independently usable.
-use "../../std/alloc/rc.ae";
+use "../../std/alloc/box.ae";
 
 #[repr(C)]
 pub struct Counter {

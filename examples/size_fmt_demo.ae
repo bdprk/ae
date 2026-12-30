@@ -1,4 +1,4 @@
-use "../std/std/size_fmt.ae";
+use "../std/os/fmt.ae";
 
 fn main() {
     match parse_byte_size("4KB") {

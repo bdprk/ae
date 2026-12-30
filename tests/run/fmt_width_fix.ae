@@ -1,7 +1,7 @@
 // Regression test for SA-7: multi-byte fill width in std/std/fmt.ae.
 // Verifies single-byte ASCII fill, multi-byte ASCII fill, and multi-byte UTF-8
 // fill do not overshoot `width` in `pad_left` and `pad_right`.
-use "../../std/std/fmt.ae";
+use "../../std/os/fmt.ae";
 
 fn main() {
     // Single-byte ASCII fill (unchanged behavior).

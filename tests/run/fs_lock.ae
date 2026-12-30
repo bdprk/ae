@@ -1,4 +1,4 @@
-use "std/std/fs.ae";
+use "../../std/os/fs.ae";
 
 fn main() {
     let path = "ae_lock_test.dat";

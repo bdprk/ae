@@ -1,4 +1,4 @@
-use "../std/std/uuid_fmt.ae";
+use "../std/os/uuid.ae";
 
 fn main() {
     assert(is_uuid_format("550e8400-e29b-41d4-a716-446655440000"));

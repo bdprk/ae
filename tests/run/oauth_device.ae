@@ -1,6 +1,6 @@
-use "std/net/tcp.ae";
-use "std/net/http.ae";
-use "std/std/oauth.ae";
+use "../../std/os/net.ae";
+use "../../std/os/net.ae";
+use "../../std/os/tool.ae";
 
 fn json_response(body: &string) -> string {
     let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "

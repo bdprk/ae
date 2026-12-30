@@ -1,4 +1,4 @@
-use "../std/std/parse_list.ae";
+use "../std/core/num.ae";
 
 fn main() {
     match parse_i64_list("1, 2,3") {

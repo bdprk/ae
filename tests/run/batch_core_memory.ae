@@ -1,6 +1,6 @@
-use "../../std/alloc/heap.ae";
-use "../../std/core/arena.ae";
-use "../../std/core/cell.ae";
+use "../../std/alloc/allocator.ae";
+use "../../std/core/mem.ae";
+use "../../std/core/collections.ae";
 use "../../std/core/num.ae";
 
 fn main() {

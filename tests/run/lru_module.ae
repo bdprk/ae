@@ -1,6 +1,6 @@
 // tests/run/lru_module.ae
 // Acceptance test for std/core/lru.ae across pure, --legacy, and interp.
-use "../../std/core/lru.ae";
+use "../../std/core/collections.ae";
 
 fn bool_str(b: bool) -> string {
     if b {

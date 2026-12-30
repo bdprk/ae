@@ -1,7 +1,7 @@
-use "std/net/tcp.ae";
-use "std/net/http.ae";
-use "std/std/provider.ae";
-use "std/std/sync/cancel.ae";
+use "../../std/os/net.ae";
+use "../../std/os/net.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/sync.ae";
 
 fn dump_event(event: &ProviderEvent) -> () {
     let kind = provider_event_kind_name(event);

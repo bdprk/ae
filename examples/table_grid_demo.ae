@@ -1,4 +1,4 @@
-use "../std/std/table.ae";
+use "../std/os/term.ae";
 
 fn main() {
     var rows: Vec[Vec[string]] = Vec[];

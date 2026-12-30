@@ -1,5 +1,5 @@
-use "std/std/agent.ae";
-use "std/core/unicode_width.ae";
+use "../../std/os/tool.ae";
+use "../../std/core/str.ae";
 
 fn main() {
     let bar = status_bar_render("ae-agent", "$0.0375", 24);

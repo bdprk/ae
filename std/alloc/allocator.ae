@@ -1,9 +1,18 @@
 // std/alloc/allocator.ae
+// Consolidated from: allocator.ae, bridge.ae, default.ae, fmt.ae, heap.ae
 // The language-visible Allocator contract (P4.1 / B9). The C bridge in
 // bridge.ae stays the implementation; the free functions below are the 1.0
 // call surface and a replacement allocator must keep the same accounting.
-
-use "bridge.ae";
+// The allocator bridge every std/alloc container shares (P4.1).
+//
+// The declarations are `pub` so importing box.ae and rc.ae in one program
+// resolves to this single definition instead of colliding on the same C
+// symbols. `ae_std_alloc`/`ae_std_free` are the runtime's allocator bridge:
+// size is a byte count, the returned block is uninitialized, and every block
+// is released exactly once.
+// Core Reset & Default Trait Specification (M1.7)
+// Core String Formatting & Display Trait (M1.7 / M1.12)
+// Core Heap Allocation Header & Offset Calculation (M1.4 / M2.4)
 
 /// A replacement allocator: one `allocate`/`deallocate` pair over raw
 /// `*mut i64` blocks, dispatched statically by the generic entry points.
@@ -20,6 +29,20 @@ pub trait Allocator {
 #[stable]
 pub struct SystemAllocator {
     tag: i64,
+}
+
+pub trait Reset {
+    fn reset(x: T) -> T;
+}
+
+pub trait Display {
+    fn display(x: T) -> string;
+}
+
+pub struct AllocHeader {
+    size: i64,
+    alignment: i64,
+    is_used: bool,
 }
 
 /// The process's system allocator handle.
@@ -76,4 +99,52 @@ pub fn allocator_allocate[T: Allocator](alloc: T, size: i64, align: i64) -> *mut
 #[stable]
 pub fn allocator_deallocate[T: Allocator](alloc: T, block: *mut i64) -> () {
     deallocate(alloc, block);
+}
+
+pub fn alloc_header_create(size: i64, align: i64) -> AllocHeader {
+    return AllocHeader { size: size, alignment: align, is_used: true };
+}
+
+pub fn alloc_is_aligned(addr: i64, align: i64) -> bool {
+    return addr % align == 0;
+}
+
+pub fn alloc_payload_size(header: AllocHeader) -> i64 {
+    return header.size;
+}
+
+pub extern "C" fn ae_std_alloc(size: i64, line: i64, column: i64) -> *mut i64;
+pub extern "C" fn ae_std_free(block: *mut i64) -> *mut i64;
+// The language-visible `Allocator` surface needs the requested alignment
+// honored (SA-5). The aligned pair stores its base pointer in a header, so
+// the matching free is portable and does not mix with `ae_std_free`.
+pub extern "C" fn ae_std_alloc_aligned(size: i64, align: i64, line: i64, column: i64) -> *mut i64;
+pub extern "C" fn ae_std_free_aligned(block: *mut i64) -> *mut i64;
+impl Reset for i64 {
+    fn reset(x: i64) -> i64 {
+        return 0;
+    }
+}
+impl Reset for bool {
+    fn reset(x: bool) -> bool {
+        return false;
+    }
+}
+impl Reset for string {
+    fn reset(x: string) -> string {
+        return "";
+    }
+}
+impl Display for i64 {
+    fn display(x: i64) -> string {
+        return to_string(x);
+    }
+}
+impl Display for bool {
+    fn display(x: bool) -> string {
+        if x {
+            return "true";
+        }
+        return "false";
+    }
 }

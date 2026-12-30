@@ -1,6 +1,6 @@
 // tests/run/system_time.ae
 // S4.2: the SystemTime surface over the wall-clock builtin.
-use "../../std/std/time.ae";
+use "../../std/core/time.ae";
 
 fn main() {
     let first = system_time_now();

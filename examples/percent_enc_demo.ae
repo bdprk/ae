@@ -1,4 +1,4 @@
-use "../std/std/percent_enc.ae";
+use "../std/os/codec.ae";
 
 fn main() {
     assert(url_encode_component("hello world") == "hello%20world");

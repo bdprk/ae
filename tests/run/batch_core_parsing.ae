@@ -1,7 +1,7 @@
-use "../../std/core/text.ae";
+use "../../std/core/str.ae";
 use "../../selfhost/compiler/tokenizer_state.ae";
-use "../../std/core/path_parser.ae";
-use "../../std/core/leb128_decode.ae";
+use "../../std/core/parse.ae";
+use "../../std/core/bits.ae";
 
 fn main() {
     assert(ascii_char_eq_ignore_case(65, 97)); // 'A' == 'a'

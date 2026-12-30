@@ -1,5 +1,5 @@
-use "std/core/json_value.ae";
-use "std/std/json.ae";
+use "../../std/os/json.ae";
+use "../../std/os/json.ae";
 
 fn main() {
     let doc = json_parse("{\"a\":{\"b\":[10,20,{\"c\":\"x\"}]},\"top\":[true,null]}");

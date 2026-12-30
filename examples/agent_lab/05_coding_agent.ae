@@ -24,16 +24,16 @@
 //
 // Expected: AGENT_DONE turns=<n> tools=<n> and exit code 0.
 
-use "std/std/env.ae";
-use "std/std/url.ae";
-use "std/std/fs.ae";
-use "std/std/proc.ae";
-use "std/std/provider.ae";
-use "std/std/agent.ae";
-use "std/std/edit_patch.ae";
-use "std/std/code_search.ae";
-use "std/core/json_value.ae";
-use "std/core/fmt.ae";
+use "../../std/os/env.ae";
+use "../../std/os/codec.ae";
+use "../../std/os/fs.ae";
+use "../../std/os/proc.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/json.ae";
+use "../../std/core/fmt.ae";
 
 fn out_copy(text: &string) -> string { return slice(text, 0, len(text)); }
 

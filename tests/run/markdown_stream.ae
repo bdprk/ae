@@ -1,5 +1,6 @@
-use "../../std/std/markdown.ae";
-use "../../std/std/term.ae";
+use "../../std/os/json.ae";
+use "../../std/os/term.ae";
+use "../../std/os/markdown.ae";
 
 fn main() {
     var stream = markdown_stream_new();

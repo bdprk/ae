@@ -1,6 +1,6 @@
-use "../../std/std/log.ae";
-use "../../std/std/fs.ae";
-use "../../std/core/json_value.ae";
+use "../../std/os/log.ae";
+use "../../std/os/fs.ae";
+use "../../std/os/json.ae";
 
 fn main() {
     let path = "log_file_test.log";

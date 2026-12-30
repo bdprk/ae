@@ -1,6 +1,6 @@
 // tests/run/url_module.ae
 // Acceptance test for std/core/url.ae across legacy, --pure, and --interp.
-use "../../std/core/url.ae";
+use "../../std/os/codec.ae";
 
 fn print_url(label: &string, raw: &string) {
     match parse_url(raw) {

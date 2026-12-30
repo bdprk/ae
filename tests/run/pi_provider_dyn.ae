@@ -1,6 +1,6 @@
-use "../../std/std/http.ae";
-use "../../std/std/sync/cancel.ae";
-use "../../std/core/json_value.ae";
+use "../../std/os/net.ae";
+use "../../std/os/sync.ae";
+use "../../std/os/json.ae";
 
 trait Provider {
     fn provider_name(&self) -> string;

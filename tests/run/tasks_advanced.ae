@@ -1,6 +1,6 @@
 // covers: R:concurrency.tasks-pools
 // ADR-0224 R2.4: cancellation tokens are ae source in std/sync.
-use "../../std/std/sync/cancel.ae";
+use "../../std/os/sync.ae";
 
 fn early_return_scope(c: atomic) -> i64 {
     let sc = scope_new();

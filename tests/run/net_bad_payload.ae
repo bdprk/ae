@@ -1,6 +1,6 @@
 // tests/run/net_bad_payload.ae
 // A datagram payload above the 65507-byte limit is rejected at the call.
-use "../../std/core/string_utils.ae";
+use "../../std/core/str.ae";
 
 fn main() {
     let sock = udp_bind(0);

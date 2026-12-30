@@ -1,4 +1,4 @@
-use "std/std/agent.ae";
+use "../../std/os/tool.ae";
 
 fn main() {
     let c1 = slash_parse("/compact");

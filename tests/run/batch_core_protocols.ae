@@ -1,7 +1,7 @@
-use "../../std/core/uri.ae";
-use "../../std/core/header.ae";
-use "../../std/core/mime.ae";
-use "../../std/core/backoff.ae";
+use "../../std/os/codec.ae";
+use "../../std/core/bits.ae";
+use "../../std/os/codec.ae";
+use "../../std/core/time.ae";
 
 fn main() {
     assert(uri_scheme_default_port(UriScheme::Http) == 80);

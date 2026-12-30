@@ -1,4 +1,4 @@
-use "../std/std/validate.ae";
+use "../std/os/format.ae";
 
 fn main() {
     assert(is_digits_only("123456"));

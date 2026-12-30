@@ -1,4 +1,4 @@
-use "../../std/core/maybe.ae";
+use "../../std/os/error.ae";
 
 fn check_add_safe(x: i64, y: i64) -> bool {
     let res = checked_add(x, y);

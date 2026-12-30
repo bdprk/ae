@@ -1,4 +1,4 @@
-use "../std/std/math.ae";
+use "../std/core/math.ae";
 
 fn main() {
     assert(floor_to_multiple_i64(17, 5) == 15);

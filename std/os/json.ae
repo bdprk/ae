@@ -1,0 +1,2180 @@
+// std/os/json.ae
+// Consolidated from: json.ae, json_value.ae, markdown.ae, toml.ae, json.ae
+// JSON helpers consolidated from the json_* micro-files (plan 5.1):
+// string building, path lookup, typed reads, JSON-RPC messages and
+// newline-delimited JSONL logs.
+// JSON parsing into an index-addressed tree.
+//
+// The document is an arena: every value is one JsonNode in `doc.nodes` and
+// records its parent index. Nodes are never mutated after creation, because
+// the language cannot assign through a vector element; child lookup scans
+// the arena for the parent index. That keeps the representation recursive
+// without a recursive type and gives callers stable integer handles.
+// Node kinds: 0 null, 1 bool, 2 number, 3 string, 4 array, 5 object.
+// `text` holds a string value or a number lexeme; `key` holds the member name
+// when the node is an object value; `number` and `flag` hold the scalar.
+// The parser validates UTF-8 up front, enforces the RFC 8259 grammar
+// (including `\uXXXX` surrogate pairs) and reports the byte offset of the
+// first error. Nesting deeper than 128 levels is rejected.
+// Markdown helpers consolidated from the markdown_* micro-files (plan 5.1).
+// Minimal pure TOML subset parser and typed reader.
+// Supports [table] headers, string/int/bool values, escape sequences, and # comments.
+// JSON on top of the `json_get`/`json_int`/`json_bool` path-query builtins.
+// The language has no recursive type yet, so this module does not build a
+// document tree. It covers the other two thirds of real JSON work: validating
+// a document (a recursive-descent scanner over bytes) and writing one
+// (escaping plus a small array/object composer). Reading stays with the
+// path-query builtins; an existing document is never copied.
+// `json_*_or` wrappers turn the query results into value-or-default reads for
+// configuration code, the same shape as the map `*_or` helpers.
+
+use "fs.ae";
+use "../core/parse.ae";
+use "../core/utf8.ae";
+use "../core/str.ae";
+
+/// A bounded newline decoder for JSON-RPC over stdio, pipes, and SSE data.
+pub struct JsonRpcLineDecoder {
+    buffer: string,
+    max_bytes: i64,
+    discarding: bool,
+    overflowed: bool,
+    error: string,
+}
+
+impl JsonRpcLineDecoder {
+    /// Feed one transport chunk and return complete lines.
+    pub fn feed(&mut self, chunk: &string) -> Vec[string] {
+        var decoded: Vec[string] = vec[];
+        var remaining = slice(chunk, 0, len(chunk));
+        while len(remaining) > 0 {
+            match find(remaining, "\n") {
+                IntResult::Ok(at) => {
+                    let head = slice(remaining, 0, at);
+                    if !self.discarding {
+                        let merged = slice(self.buffer, 0, len(self.buffer)) + head;
+                        if len(merged) > self.max_bytes {
+                            self.buffer = "";
+                            self.discarding = true;
+                            self.overflowed = true;
+                            if len(self.error) == 0 {
+                                self.error = "JSON-RPC line exceeds limit";
+                            }
+                        } else {
+                            var end = len(merged);
+                            let raw = bytes(merged);
+                            if end > 0 && raw[end - 1] == 13 { end = end - 1; }
+                            let line = trim(slice(merged, 0, end));
+                            if len(line) > 0 { push(decoded, line); }
+                            self.buffer = "";
+                        }
+                    }
+                    self.discarding = false;
+                    remaining = slice(remaining, at + 1, len(remaining));
+                }
+                IntResult::Err(_) => {
+                    if !self.discarding {
+                        if len(self.buffer) + len(remaining) > self.max_bytes {
+                            self.buffer = "";
+                            self.discarding = true;
+                            self.overflowed = true;
+                            if len(self.error) == 0 {
+                                self.error = "JSON-RPC line exceeds limit";
+                            }
+                        } else {
+                            let merged = slice(self.buffer, 0, len(self.buffer)) + remaining;
+                            self.buffer = merged;
+                        }
+                    }
+                    remaining = "";
+                }
+            }
+        }
+        return decoded;
+    }
+
+    /// Flush a final unterminated line.
+    pub fn finish(&mut self) -> Vec[string] {
+        var decoded: Vec[string] = vec[];
+        if !self.discarding && len(self.buffer) > 0 {
+            var end = len(self.buffer);
+            let raw = bytes(self.buffer);
+            if end > 0 && raw[end - 1] == 13 { end = end - 1; }
+            let line = trim(slice(self.buffer, 0, end));
+            if len(line) > 0 { push(decoded, line); }
+        }
+        self.buffer = "";
+        self.discarding = false;
+        return decoded;
+    }
+
+    /// Clear buffered bytes and the sticky overflow error.
+    pub fn reset(&mut self) -> () {
+        self.buffer = "";
+        self.discarding = false;
+        self.overflowed = false;
+        self.error = "";
+    }
+
+    /// Whether an oversized line was observed since construction or reset.
+    pub fn is_overflowed(&self) -> bool {
+        return self.overflowed;
+    }
+}
+
+/// A stateful bidirectional router for complete JSON-RPC messages.
+pub struct JsonRpcInbox {
+    pending: Vec[string],
+    responses: Vec[string],
+    notifications: Vec[string],
+    requests: Vec[string],
+    unmatched: Vec[string],
+}
+
+pub struct JsonNode {
+    kind: i64,
+    flag: bool,
+    number: f64,
+    text: string,
+    key: string,
+    parent: i64,
+    position: i64,
+}
+
+pub struct JsonDoc {
+    nodes: Vec[JsonNode],
+    root: i64,
+    ok: bool,
+    error: string,
+    error_offset: i64,
+    // Parser state. These fields are not part of the document surface; they
+    // live here so parsing can run in place and return the whole value.
+    raw: Vec[i64],
+    text: string,
+    at: i64,
+    failed: bool,
+}
+
+
+/// Parsed TOML document storing entries with table, key, type tag, and typed values.
+pub struct TomlDoc {
+    tables: Vec[string],
+    keys: Vec[string],
+    kinds: Vec[i64],
+    str_vals: Vec[string],
+    int_vals: Vec[i64],
+    bool_vals: Vec[bool],
+}
+
+// Scanner state: where the scan stopped, whether it succeeded, and why not.
+struct Scan {
+    at: i64,
+    ok: bool,
+    error: string,
+}
+
+// === from json_builder.ae: escaping and serialization helpers ===
+// Pure JSON string escaping and serialization helpers for daily API/CLI work.
+
+/// Escape `\` , `"`, `\n`, `\r`, and `\t` for embedding inside a JSON string.
+#[stable]
+pub fn json_escape(s: &string) -> string {
+    let n = len(s);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        let ch = slice(s, i, i + 1);
+        if ch == "\\" {
+            out += "\\\\";
+        } else if ch == "\"" {
+            out += "\\\"";
+        } else if ch == "\n" {
+            out += "\\n";
+        } else if ch == "\r" {
+            out += "\\r";
+        } else if ch == "\t" {
+            out += "\\t";
+        } else {
+            out += to_string(ch);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+// json_quote lives in std/core/json_value.ae (imported above); the byte-level
+// escaper there is the single spelling for wrap-and-escape.
+
+/// Format a JSON `"key": "value"` object entry.
+#[stable]
+pub fn json_kv_str(key: &string, value: &string) -> string {
+    var out = json_quote(key);
+    out += ":";
+    out += json_quote(value);
+    return out;
+}
+
+/// Format a JSON `"key": true|false` object entry.
+#[stable]
+pub fn json_kv_bool(key: &string, value: bool) -> string {
+    var out = json_quote(key);
+    if value {
+        out += ":true";
+    } else {
+        out += ":false";
+    }
+    return out;
+}
+
+/// Format a JSON `"key": <integer>` object entry.
+#[stable]
+pub fn json_kv_i64(key: &string, value: i64) -> string {
+    return json_quote(key) + ":" + to_string(value);
+}
+
+/// Format a JSON `"key": <number>` object entry.
+#[stable]
+pub fn json_kv_f64(key: &string, value: f64) -> string {
+    return json_quote(key) + ":" + to_string(value);
+}
+
+/// Join pre-formatted `"k":v` entries into `{...}`.
+#[stable]
+pub fn json_object(entries: &vec[string]) -> string {
+    var out = "{";
+    let n = len(entries);
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += ","; }
+        out += to_string(entries[i]);
+        i = i + 1;
+    }
+    out += "}";
+    return out;
+}
+
+/// Join pre-formatted JSON value strings into `[...]`.
+#[stable]
+pub fn json_array(items: &vec[string]) -> string {
+    var out = "[";
+    let n = len(items);
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += ","; }
+        out += to_string(items[i]);
+        i = i + 1;
+    }
+    out += "]";
+    return out;
+}
+
+// === from json_path.ae: dotted path lookup over a parsed JsonDoc ===
+// Path lookup over a parsed JsonDoc.
+//
+// The path is a dotted member chain with bracket indices: `a.b[0].c`,
+// `items[2]`, `[0]`. Each step is a member lookup on an object or an index
+// lookup on an array; any failed step returns -1.
+
+/// Resolve `path` from `node`, returning the target node index or -1.
+#[stable]
+pub fn json_path(doc: &JsonDoc, node: i64, path: &string) -> i64 {
+    if len(path) == 0 { return node; }
+    var current = node;
+    let parts = split(path, ".");
+    var i = 0;
+    while i < len(parts) {
+        current = json_step(doc, current, parts[i]);
+        if current < 0 { return -1; }
+        i = i + 1;
+    }
+    return current;
+}
+
+fn json_step(doc: &JsonDoc, node: i64, segment: &string) -> i64 {
+    if node < 0 { return -1; }
+    let raw = bytes(segment);
+    match find(segment, "[") {
+        IntResult::Err(_) => {
+            return json_member(doc, node, segment);
+        }
+        IntResult::Ok(at) => {
+            var current = node;
+            if at > 0 {
+                current = json_member(doc, current, slice(segment, 0, at));
+                if current < 0 { return -1; }
+            }
+            var pos = at;
+            while pos < len(raw) {
+                if raw[pos] != 91 { return -1; }
+                pos = pos + 1;
+                var index = 0;
+                var digits = 0;
+                while pos < len(raw) && raw[pos] >= 48 && raw[pos] <= 57 {
+                    index = index * 10 + (raw[pos] - 48);
+                    pos = pos + 1;
+                    digits = digits + 1;
+                }
+                if digits == 0 || pos >= len(raw) || raw[pos] != 93 { return -1; }
+                pos = pos + 1;
+                current = json_child(doc, current, index);
+                if current < 0 { return -1; }
+            }
+            return current;
+        }
+    }
+}
+
+// === from json_read.ae: typed value accessors ===
+// Pure JSON value accessors with typed result values (`json_string`, `json_i64`, `json_bool`, `json_len`, `json_has`).
+
+/// String value at `path`.
+#[stable]
+pub fn json_get_string(doc: &string, path: &string) -> ReadResult {
+    return json_get(doc, path);
+}
+
+/// Integer value at `path`; decimals and exponents return `Err`.
+#[stable]
+pub fn json_get_i64(doc: &string, path: &string) -> IntResult {
+    return json_int(doc, path);
+}
+
+/// Boolean value at `path`.
+#[stable]
+pub fn json_get_bool(doc: &string, path: &string) -> BoolResult {
+    return json_bool(doc, path);
+}
+
+/// Number of array elements or object members at `path`.
+#[stable]
+pub fn json_get_len(doc: &string, path: &string) -> IntResult {
+    return json_len(doc, path);
+}
+
+/// Whether `path` exists (`null` also counts as present).
+#[stable]
+pub fn json_exists(doc: &string, path: &string) -> bool {
+    return json_has(doc, path);
+}
+
+// === from json_rpc.ae: JSON-RPC message building, validation and framing ===
+// JSON-RPC 2.0 message construction.
+//
+// The wire shape is one JSON object per line: a request carries `id` and
+// `method`, a notification drops the id, and a response carries either
+// `result` or `error`. Building the text here keeps the escaping in one
+// place; parsing a response reuses the JSON tree.
+
+/// A request message, newline-terminated by the transport.
+#[stable]
+pub fn jsonrpc_request(id: i64, method: &string, params_json: &string) -> string {
+    var message = "{\"jsonrpc\":\"2.0\",\"id\":" + to_string(id) + ",\"method\":" + json_quote(method);
+    if len(params_json) > 0 {
+        message += ",\"params\":" + params_json;
+    }
+    return message + "}";
+}
+
+/// A request message with a string id, newline-terminated by the transport.
+#[stable]
+pub fn jsonrpc_request_str_id(id: &string, method: &string, params_json: &string) -> string {
+    var message = "{\"jsonrpc\":\"2.0\",\"id\":" + json_quote(id) + ",\"method\":" + json_quote(method);
+    if len(params_json) > 0 {
+        message += ",\"params\":" + params_json;
+    }
+    return message + "}";
+}
+
+/// A notification: a request without an id.
+#[stable]
+pub fn jsonrpc_notification(method: &string, params_json: &string) -> string {
+    var message = "{\"jsonrpc\":\"2.0\",\"method\":" + json_quote(method);
+    if len(params_json) > 0 {
+        message += ",\"params\":" + params_json;
+    }
+    return message + "}";
+}
+
+/// Build a JSON-RPC 2.0 batch from already-encoded messages.
+#[stable]
+pub fn jsonrpc_batch(messages: &Vec[string]) -> string {
+    var out = "[";
+    var i = 0;
+    while i < len(messages) {
+        if i > 0 { out += ","; }
+        out += messages[i];
+        i = i + 1;
+    }
+    return out + "]";
+}
+
+fn jsonrpc_version_ok(doc: &JsonDoc, node: i64) -> bool {
+    if json_kind(doc, node) != 5 { return false; }
+    let version = json_member(doc, node, "jsonrpc");
+    return version >= 0 && json_kind(doc, version) == 3 && json_text(doc, version) == "2.0";
+}
+
+fn jsonrpc_params_ok(doc: &JsonDoc, node: i64) -> bool {
+    let params = json_member(doc, node, "params");
+    if params < 0 { return true; }
+    let kind = json_kind(doc, params);
+    return kind == 4 || kind == 5;
+}
+
+fn jsonrpc_id_shape_ok(doc: &JsonDoc, node: i64) -> bool {
+    let kind = json_kind(doc, node);
+    if kind == 0 || kind == 3 { return true; }
+    return kind == 2 && len(json_number_text(doc, node)) > 0;
+}
+
+fn jsonrpc_request_id_ok(doc: &JsonDoc, node: i64) -> bool {
+    let kind = json_kind(doc, node);
+    if kind == 3 { return true; }
+    return kind == 2 && len(json_number_text(doc, node)) > 0;
+}
+
+fn jsonrpc_error_shape_ok(doc: &JsonDoc, node: i64) -> bool {
+    if json_kind(doc, node) != 5 { return false; }
+    let code = json_member(doc, node, "code");
+    let message = json_member(doc, node, "message");
+    if code < 0 || message < 0 { return false; }
+    if json_kind(doc, code) != 2 || json_kind(doc, message) != 3 { return false; }
+    match parse_int(json_number_text(doc, code)) {
+        IntResult::Ok(_) => { return true; }
+        IntResult::Err(_) => { return false; }
+    }
+    return false;
+}
+
+/// Validate one JSON-RPC 2.0 object. Returns 0 when valid, otherwise the
+/// JSON-RPC error code (`-32700` parse error or `-32600` invalid request).
+#[stable]
+pub fn jsonrpc_validate(doc: &JsonDoc, node: i64) -> i64 {
+    if !doc.ok { return -32700; }
+    if !jsonrpc_version_ok(doc, node) { return -32600; }
+    let method = json_member(doc, node, "method");
+    if method >= 0 {
+        if json_kind(doc, method) != 3 || !jsonrpc_params_ok(doc, node) {
+            return -32600;
+        }
+        let id = json_member(doc, node, "id");
+        if id >= 0 && !jsonrpc_request_id_ok(doc, id) {
+            return -32600;
+        }
+        return 0;
+    }
+    let result = json_member(doc, node, "result");
+    let error = json_member(doc, node, "error");
+    let id = json_member(doc, node, "id");
+    if id < 0 || !jsonrpc_id_shape_ok(doc, id) {
+        return -32600;
+    }
+    if result >= 0 && error < 0 { return 0; }
+    if error >= 0 && result < 0 && jsonrpc_error_shape_ok(doc, error) { return 0; }
+    return -32600;
+}
+
+/// Validate a JSON-RPC 2.0 batch array. Empty arrays and invalid members are
+/// rejected as `-32600`; parse failures remain `-32700`.
+#[stable]
+pub fn jsonrpc_batch_validate(doc: &JsonDoc, node: i64) -> i64 {
+    if !doc.ok { return -32700; }
+    if json_kind(doc, node) != 4 { return -32600; }
+    let count = json_count(doc, node);
+    if count == 0 { return -32600; }
+    var i = 0;
+    while i < count {
+        if jsonrpc_validate(doc, json_child(doc, node, i)) != 0 {
+            return -32600;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+/// The `id` of a response message, or -1 when absent.
+#[stable]
+pub fn jsonrpc_id(doc: &JsonDoc, node: i64) -> i64 {
+    let field = json_member(doc, node, "id");
+    if field < 0 { return -1; }
+    var raw = "";
+    if json_kind(doc, field) == 2 {
+        raw = json_number_text(doc, field);
+    } else {
+        raw = json_text(doc, field);
+    }
+    match parse_int(raw) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return -1; }
+    }
+}
+
+/// The `id` of a response message as text (string or number), or "" when absent.
+#[stable]
+pub fn jsonrpc_id_text(doc: &JsonDoc, node: i64) -> string {
+    let field = json_member(doc, node, "id");
+    if field < 0 { return ""; }
+    let kind = json_kind(doc, field);
+    if kind == 2 {
+        return json_number_text(doc, field);
+    }
+    if kind == 3 {
+        return json_text(doc, field);
+    }
+    return "";
+}
+
+/// Whether the message carries an `error` member.
+#[stable]
+pub fn jsonrpc_is_error(doc: &JsonDoc, node: i64) -> bool {
+    return json_member(doc, node, "error") >= 0;
+}
+
+/// A type-preserving key for a JSON-RPC identifier. Numeric `1` and string
+/// `"1"` deliberately produce different keys so concurrent requests cannot
+/// collide.
+#[stable]
+pub fn jsonrpc_id_key(doc: &JsonDoc, node: i64) -> string {
+    let field = json_member(doc, node, "id");
+    if field < 0 { return ""; }
+    let kind = json_kind(doc, field);
+    if kind == 2 { return "n:" + json_number_text(doc, field); }
+    if kind == 3 { return "s:" + json_text(doc, field); }
+    if kind == 0 { return "z:"; }
+    return "";
+}
+
+/// Whether two documents carry the same JSON-RPC identifier including its
+/// JSON type.
+#[stable]
+pub fn jsonrpc_same_id(left: &JsonDoc, left_node: i64, right: &JsonDoc, right_node: i64) -> bool {
+    let left_key = jsonrpc_id_key(left, left_node);
+    let right_key = jsonrpc_id_key(right, right_node);
+    return len(left_key) > 0 && left_key == right_key;
+}
+
+/// The `error.message` text, or the empty string.
+#[stable]
+pub fn jsonrpc_error_message(doc: &JsonDoc, node: i64) -> string {
+    let error = json_member(doc, node, "error");
+    if error < 0 { return ""; }
+    let message = json_member(doc, error, "message");
+    if message < 0 { return ""; }
+    return json_text(doc, message);
+}
+
+/// The `error.code` integer, or 0 when absent.
+#[stable]
+pub fn jsonrpc_error_code(doc: &JsonDoc, node: i64) -> i64 {
+    let error = json_member(doc, node, "error");
+    if error < 0 { return 0; }
+    let code = json_member(doc, error, "code");
+    if code < 0 { return 0; }
+    var raw = "";
+    if json_kind(doc, code) == 2 {
+        raw = json_number_text(doc, code);
+    } else {
+        raw = json_text(doc, code);
+    }
+    match parse_int(raw) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return 0; }
+    }
+}
+
+/// The `result` node, or -1 when absent.
+#[stable]
+pub fn jsonrpc_result_node(doc: &JsonDoc, node: i64) -> i64 {
+    return json_member(doc, node, "result");
+}
+
+/// Whether `node` is a response carrying either `result` or `error`.
+#[stable]
+pub fn jsonrpc_is_response(doc: &JsonDoc, node: i64) -> bool {
+    if json_kind(doc, node) != 5 || json_member(doc, node, "method") >= 0 {
+        return false;
+    }
+    let result = json_member(doc, node, "result");
+    let error = json_member(doc, node, "error");
+    if result >= 0 && error < 0 { return true; }
+    return error >= 0 && result < 0;
+}
+
+/// Whether `node` is a request carrying both `method` and `id`.
+#[stable]
+pub fn jsonrpc_is_request(doc: &JsonDoc, node: i64) -> bool {
+    return jsonrpc_validate(doc, node) == 0
+        && json_member(doc, node, "method") >= 0
+        && json_member(doc, node, "id") >= 0;
+}
+
+/// Whether `node` is a notification carrying `method` without `id`.
+#[stable]
+pub fn jsonrpc_is_notification(doc: &JsonDoc, node: i64) -> bool {
+    return jsonrpc_validate(doc, node) == 0
+        && json_member(doc, node, "method") >= 0
+        && json_member(doc, node, "id") < 0;
+}
+
+/// The `method` name of a request or notification, or "" when absent.
+#[stable]
+pub fn jsonrpc_method(doc: &JsonDoc, node: i64) -> string {
+    let field = json_member(doc, node, "method");
+    if field < 0 { return ""; }
+    return json_text(doc, field);
+}
+
+/// The `params` node of a request or notification, or -1 when absent.
+#[stable]
+pub fn jsonrpc_params_node(doc: &JsonDoc, node: i64) -> i64 {
+    return json_member(doc, node, "params");
+}
+
+/// Build a JSON-RPC 2.0 success response with a numeric id.
+#[stable]
+pub fn jsonrpc_result_response(id: i64, result_json: &string) -> string {
+    return "{\"jsonrpc\":\"2.0\",\"id\":" + to_string(id) + ",\"result\":" + result_json + "}";
+}
+
+/// Build a JSON-RPC 2.0 success response with a string id.
+#[stable]
+pub fn jsonrpc_result_response_str_id(id: &string, result_json: &string) -> string {
+    return "{\"jsonrpc\":\"2.0\",\"id\":" + json_quote(id) + ",\"result\":" + result_json + "}";
+}
+
+/// Build a JSON-RPC 2.0 error response with a numeric id.
+#[stable]
+pub fn jsonrpc_error_response(id: i64, code: i64, message: &string) -> string {
+    return "{\"jsonrpc\":\"2.0\",\"id\":" + to_string(id) + ",\"error\":{\"code\":" + to_string(code) + ",\"message\":" + json_quote(message) + "}}";
+}
+
+/// Build an error response whose request id could not be recovered.
+#[stable]
+pub fn jsonrpc_error_response_null(code: i64, message: &string) -> string {
+    return "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":" + to_string(code) + ",\"message\":" + json_quote(message) + "}}";
+}
+
+/// Create a line decoder. Non-positive limits use 16 MiB.
+#[stable]
+pub fn jsonrpc_line_decoder_new(max_bytes: i64) -> JsonRpcLineDecoder {
+    var limit = max_bytes;
+    if limit <= 0 { limit = 16777216; }
+    return JsonRpcLineDecoder {
+        buffer: "",
+        max_bytes: limit,
+        discarding: false,
+        overflowed: false,
+        error: "",
+    };
+}
+
+fn jsonrpc_line_clean(line: &string) -> string {
+    var end = len(line);
+    if end > 0 {
+        let raw = bytes(line);
+        if raw[end - 1] == 13 { end = end - 1; }
+    }
+    let cleaned = slice(line, 0, end);
+    let trimmed = trim(cleaned);
+    if len(trimmed) == 0 { return ""; }
+    return trimmed;
+}
+
+fn jsonrpc_line_mark_overflow(decoder: &mut JsonRpcLineDecoder) -> () {
+    decoder.buffer = "";
+    decoder.discarding = true;
+    decoder.overflowed = true;
+    if len(decoder.error) == 0 {
+        decoder.error = "JSON-RPC line exceeds limit";
+    }
+}
+
+/// Feed arbitrary transport bytes and return every complete non-empty line.
+/// Once a line crosses the limit the decoder drops that line while keeping
+/// later lines decodable; `jsonrpc_line_decoder_overflowed` stays set until
+/// reset.
+#[stable]
+pub fn jsonrpc_line_decoder_feed(decoder: &mut JsonRpcLineDecoder, chunk: &string) -> Vec[string] {
+    var decoded: Vec[string] = vec[];
+    var remaining = slice(chunk, 0, len(chunk));
+    while len(remaining) > 0 {
+        match find(remaining, "\n") {
+            IntResult::Ok(at) => {
+                let head = slice(remaining, 0, at);
+                if !decoder.discarding {
+                    let merged = slice(decoder.buffer, 0, len(decoder.buffer)) + head;
+                    if len(merged) > decoder.max_bytes {
+                        jsonrpc_line_mark_overflow(decoder);
+                    } else {
+                        let line = jsonrpc_line_clean(merged);
+                        if len(line) > 0 { push(decoded, line); }
+                        decoder.buffer = "";
+                    }
+                }
+                decoder.discarding = false;
+                remaining = slice(remaining, at + 1, len(remaining));
+            }
+            IntResult::Err(_) => {
+                if !decoder.discarding {
+                    if len(decoder.buffer) + len(remaining) > decoder.max_bytes {
+                        jsonrpc_line_mark_overflow(decoder);
+                    } else {
+                        let merged = slice(decoder.buffer, 0, len(decoder.buffer)) + remaining;
+                        decoder.buffer = merged;
+                    }
+                }
+                remaining = "";
+            }
+        }
+    }
+    return decoded;
+}
+
+/// Flush a final unterminated line at end of stream.
+#[stable]
+pub fn jsonrpc_line_decoder_finish(decoder: &mut JsonRpcLineDecoder) -> Vec[string] {
+    var decoded: Vec[string] = vec[];
+    if !decoder.discarding && len(decoder.buffer) > 0 {
+        let line = jsonrpc_line_clean(decoder.buffer);
+        if len(line) > 0 { push(decoded, line); }
+    }
+    decoder.buffer = "";
+    decoder.discarding = false;
+    return decoded;
+}
+
+/// Clear buffered bytes and the sticky overflow error.
+#[stable]
+pub fn jsonrpc_line_decoder_reset(decoder: &mut JsonRpcLineDecoder) -> () {
+    decoder.buffer = "";
+    decoder.discarding = false;
+    decoder.overflowed = false;
+    decoder.error = "";
+}
+
+/// Whether any line has exceeded the decoder limit.
+#[stable]
+pub fn jsonrpc_line_decoder_overflowed(decoder: &JsonRpcLineDecoder) -> bool {
+    return decoder.overflowed;
+}
+
+/// The last decoder error, or the empty string.
+#[stable]
+pub fn jsonrpc_line_decoder_error(decoder: &JsonRpcLineDecoder) -> string {
+    return slice(decoder.error, 0, len(decoder.error));
+}
+
+/// Bytes retained in the partial-line buffer.
+#[stable]
+pub fn jsonrpc_line_decoder_buffered(decoder: &JsonRpcLineDecoder) -> i64 {
+    return len(decoder.buffer);
+}
+
+/// An empty router with no pending request identifiers.
+#[stable]
+pub fn jsonrpc_inbox_new() -> JsonRpcInbox {
+    return JsonRpcInbox {
+        pending: vec[],
+        responses: vec[],
+        notifications: vec[],
+        requests: vec[],
+        unmatched: vec[],
+    };
+}
+
+fn jsonrpc_strings_without(xs: &Vec[string], index: i64) -> Vec[string] {
+    var rest: Vec[string] = vec[];
+    var i = 0;
+    while i < len(xs) {
+        if i != index { push(rest, xs[i]); }
+        i = i + 1;
+    }
+    return rest;
+}
+
+fn jsonrpc_string_index(xs: &Vec[string], value: &string) -> i64 {
+    var i = 0;
+    while i < len(xs) {
+        if xs[i] == value { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/// Register a request identifier returned by `jsonrpc_request*`.
+#[stable]
+pub fn jsonrpc_inbox_expect_num(inbox: &mut JsonRpcInbox, id: i64) -> () {
+    push(inbox.pending, "n:" + to_string(id));
+}
+
+/// Register a string request identifier.
+#[stable]
+pub fn jsonrpc_inbox_expect_str(inbox: &mut JsonRpcInbox, id: &string) -> () {
+    push(inbox.pending, "s:" + id);
+}
+
+/// Number of requests still awaiting a typed response.
+#[stable]
+pub fn jsonrpc_inbox_pending_count(inbox: &JsonRpcInbox) -> i64 {
+    return len(inbox.pending);
+}
+
+/// Route one complete JSON-RPC object. Returns 1 for a matched response, 2
+/// for a notification, 3 for a peer request, 4 for an unsolicited response,
+/// and 0 for parse/protocol errors drained through `take_unmatched`.
+#[stable]
+pub fn jsonrpc_inbox_accept(inbox: &mut JsonRpcInbox, line: &string) -> i64 {
+    let doc = json_parse(line);
+    if jsonrpc_validate(&doc, doc.root) != 0 {
+        push(inbox.unmatched, slice(line, 0, len(line)));
+        return 0;
+    }
+    if jsonrpc_is_request(&doc, doc.root) {
+        push(inbox.requests, slice(line, 0, len(line)));
+        return 3;
+    }
+    if jsonrpc_is_notification(&doc, doc.root) {
+        push(inbox.notifications, slice(line, 0, len(line)));
+        return 2;
+    }
+    let key = jsonrpc_id_key(&doc, doc.root);
+    let at = jsonrpc_string_index(&inbox.pending, key);
+    if at >= 0 {
+        inbox.pending = jsonrpc_strings_without(&inbox.pending, at);
+        push(inbox.responses, slice(line, 0, len(line)));
+        return 1;
+    }
+    push(inbox.unmatched, slice(line, 0, len(line)));
+    return 4;
+}
+
+/// Take the oldest matched response, or the empty string.
+#[stable]
+pub fn jsonrpc_inbox_take_response(inbox: &mut JsonRpcInbox) -> string {
+    if len(inbox.responses) == 0 { return ""; }
+    let value = slice(inbox.responses[0], 0, len(inbox.responses[0]));
+    inbox.responses = jsonrpc_strings_without(&inbox.responses, 0);
+    return value;
+}
+
+/// Take the oldest peer notification, or the empty string.
+#[stable]
+pub fn jsonrpc_inbox_take_notification(inbox: &mut JsonRpcInbox) -> string {
+    if len(inbox.notifications) == 0 { return ""; }
+    let value = slice(inbox.notifications[0], 0, len(inbox.notifications[0]));
+    inbox.notifications = jsonrpc_strings_without(&inbox.notifications, 0);
+    return value;
+}
+
+/// Take the oldest peer request, or the empty string.
+#[stable]
+pub fn jsonrpc_inbox_take_request(inbox: &mut JsonRpcInbox) -> string {
+    if len(inbox.requests) == 0 { return ""; }
+    let value = slice(inbox.requests[0], 0, len(inbox.requests[0]));
+    inbox.requests = jsonrpc_strings_without(&inbox.requests, 0);
+    return value;
+}
+
+/// Take the oldest invalid or unsolicited message, or the empty string.
+#[stable]
+pub fn jsonrpc_inbox_take_unmatched(inbox: &mut JsonRpcInbox) -> string {
+    if len(inbox.unmatched) == 0 { return ""; }
+    let value = slice(inbox.unmatched[0], 0, len(inbox.unmatched[0]));
+    inbox.unmatched = jsonrpc_strings_without(&inbox.unmatched, 0);
+    return value;
+}
+
+impl JsonRpcInbox {
+    /// Register a numeric request identifier.
+    pub fn expect_num(&mut self, id: i64) -> () {
+        push(self.pending, "n:" + to_string(id));
+    }
+
+    /// Register a string request identifier.
+    pub fn expect_str(&mut self, id: &string) -> () {
+        push(self.pending, "s:" + id);
+    }
+
+    /// Number of requests awaiting a matched response.
+    pub fn pending_count(&self) -> i64 {
+        return len(self.pending);
+    }
+
+    /// Route one complete JSON-RPC message.
+    pub fn accept(&mut self, line: &string) -> i64 {
+        let doc = json_parse(line);
+        if jsonrpc_validate(&doc, doc.root) != 0 {
+            push(self.unmatched, slice(line, 0, len(line)));
+            return 0;
+        }
+        if jsonrpc_is_request(&doc, doc.root) {
+            push(self.requests, slice(line, 0, len(line)));
+            return 3;
+        }
+        if jsonrpc_is_notification(&doc, doc.root) {
+            push(self.notifications, slice(line, 0, len(line)));
+            return 2;
+        }
+        let key = jsonrpc_id_key(&doc, doc.root);
+        var found = -1;
+        var i = 0;
+        while i < len(self.pending) {
+            if self.pending[i] == key { found = i; break; }
+            i = i + 1;
+        }
+        if found >= 0 {
+            var rest: Vec[string] = vec[];
+            var j = 0;
+            while j < len(self.pending) {
+                if j != found { push(rest, self.pending[j]); }
+                j = j + 1;
+            }
+            self.pending = rest;
+            push(self.responses, slice(line, 0, len(line)));
+            return 1;
+        }
+        push(self.unmatched, slice(line, 0, len(line)));
+        return 4;
+    }
+
+    /// Take the oldest matched response.
+    pub fn take_response(&mut self) -> string {
+        if len(self.responses) == 0 { return ""; }
+        let value = slice(self.responses[0], 0, len(self.responses[0]));
+        var rest: Vec[string] = vec[];
+        var i = 1;
+        while i < len(self.responses) {
+            push(rest, self.responses[i]);
+            i = i + 1;
+        }
+        self.responses = rest;
+        return value;
+    }
+
+    /// Take the oldest peer request.
+    pub fn take_request(&mut self) -> string {
+        if len(self.requests) == 0 { return ""; }
+        let value = slice(self.requests[0], 0, len(self.requests[0]));
+        var rest: Vec[string] = vec[];
+        var i = 1;
+        while i < len(self.requests) {
+            push(rest, self.requests[i]);
+            i = i + 1;
+        }
+        self.requests = rest;
+        return value;
+    }
+
+    /// Take the oldest invalid or unsolicited message.
+    pub fn take_unmatched(&mut self) -> string {
+        if len(self.unmatched) == 0 { return ""; }
+        let value = slice(self.unmatched[0], 0, len(self.unmatched[0]));
+        var rest: Vec[string] = vec[];
+        var i = 1;
+        while i < len(self.unmatched) {
+            push(rest, self.unmatched[i]);
+            i = i + 1;
+        }
+        self.unmatched = rest;
+        return value;
+    }
+}
+
+// === from jsonl.ae: newline-delimited JSON persistence ===
+// Newline-delimited JSON (JSONL) persistence helpers for agent session logs.
+// One compact JSON record per line; embedded newlines are escaped on append.
+
+/// Append one JSON line to `path`, normalizing embedded CR/LF so each record
+/// occupies exactly one line.
+#[stable]
+pub fn jsonl_append(path: &string, json_record: &string) -> bool {
+    let single = replace(replace(json_record, "\r", "\\r"), "\n", "\\n");
+    match append_text(path, single + "\n") {
+        WriteResult::Ok(_) => { return true; }
+        WriteResult::Err(_) => { return false; }
+    }
+}
+
+/// Read all non-empty valid JSON lines from `path`, skipping blank or corrupt lines.
+#[stable]
+pub fn jsonl_read_valid(path: &string) -> Vec[string] {
+    var records: Vec[string] = Vec[];
+    match read_text(path) {
+        ReadResult::Ok(text) => {
+            let raw_lines = split(text, "\n");
+            var i = 0;
+            while i < len(raw_lines) {
+                let line = trim(raw_lines[i]);
+                if len(line) > 0 {
+                    let doc = json_parse(line);
+                    if doc.ok {
+                        push(records, slice(line, 0, len(line)));
+                    }
+                }
+                i = i + 1;
+            }
+        }
+        ReadResult::Err(_) => {}
+    }
+    return records;
+}
+
+/// Read at most the last `limit` valid JSON records from `path`.
+#[stable]
+pub fn jsonl_tail(path: &string, limit: i64) -> Vec[string] {
+    var out: Vec[string] = Vec[];
+    if limit <= 0 { return out; }
+    let all = jsonl_read_valid(path);
+    var start = len(all) - limit;
+    if start < 0 { start = 0; }
+    var i = start;
+    while i < len(all) {
+        push(out, slice(all[i], 0, len(all[i])));
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Atomically rewrite `path` keeping only the last `keep_last` valid JSON
+/// records (dropping blank and corrupt lines).
+#[stable]
+pub fn jsonl_compact(path: &string, keep_last: i64) -> bool {
+    let kept = jsonl_tail(path, keep_last);
+    var body = "";
+    var i = 0;
+    while i < len(kept) {
+        body += kept[i] + "\n";
+        i = i + 1;
+    }
+    match write_atomic(path, body) {
+        StatusResult::Ok => { return true; }
+        StatusResult::Err(_) => { return false; }
+    }
+}
+
+/// Parse `text` into a document. `ok` is false on the first grammar error,
+/// with `error` describing it and `error_offset` naming its byte offset.
+#[stable]
+pub fn json_parse(text: &string) -> JsonDoc {
+    let owned = slice(text, 0, len(text));
+    if !is_utf8(owned) {
+        return JsonDoc {
+            nodes: vec[],
+            root: -1,
+            ok: false,
+            error: "document is not valid UTF-8",
+            error_offset: 0,
+            raw: vec[],
+            text: "",
+            at: 0,
+            failed: true,
+        };
+    }
+    var doc = JsonDoc {
+        nodes: vec[],
+        root: -1,
+        ok: false,
+        error: "",
+        error_offset: 0,
+        raw: bytes(owned),
+        text: owned,
+        at: 0,
+        failed: false,
+    };
+    let root = doc.parse_document();
+    doc.root = root;
+    doc.ok = !doc.failed;
+    return doc;
+}
+
+/// Number of children of an array or object node.
+#[stable]
+pub fn json_count(doc: &JsonDoc, node: i64) -> i64 {
+    if node < 0 || node >= len(doc.nodes) { return 0; }
+    var count = 0;
+    var i = 0;
+    while i < len(doc.nodes) {
+        if doc.nodes[i].parent == node { count = count + 1; }
+        i = i + 1;
+    }
+    return count;
+}
+
+/// The `n`-th child of an array or object node, or -1 when out of range.
+#[stable]
+pub fn json_child(doc: &JsonDoc, node: i64, n: i64) -> i64 {
+    if node < 0 || node >= len(doc.nodes) || n < 0 { return -1; }
+    var i = 0;
+    while i < len(doc.nodes) {
+        if doc.nodes[i].parent == node && doc.nodes[i].position == n { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/// The value of an object member named `key`, or -1 when absent.
+#[stable]
+pub fn json_member(doc: &JsonDoc, node: i64, key: &string) -> i64 {
+    if node < 0 || node >= len(doc.nodes) { return -1; }
+    var i = 0;
+    while i < len(doc.nodes) {
+        if doc.nodes[i].parent == node && doc.nodes[i].key == key { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/// The string value of a string node, or the empty string otherwise.
+#[stable]
+pub fn json_text(doc: &JsonDoc, node: i64) -> string {
+    if node < 0 || node >= len(doc.nodes) { return ""; }
+    if doc.nodes[node].kind != 3 { return ""; }
+    return slice(doc.nodes[node].text, 0, len(doc.nodes[node].text));
+}
+
+/// The structural kind: 0 null, 1 bool, 2 number, 3 string, 4 array, 5 object.
+#[stable]
+pub fn json_kind(doc: &JsonDoc, node: i64) -> i64 {
+    if node < 0 || node >= len(doc.nodes) { return -1; }
+    return doc.nodes[node].kind;
+}
+
+/// The original number lexeme of a number node, or the empty string.
+#[stable]
+pub fn json_number_text(doc: &JsonDoc, node: i64) -> string {
+    if node < 0 || node >= len(doc.nodes) { return ""; }
+    if doc.nodes[node].kind != 2 { return ""; }
+    return slice(doc.nodes[node].text, 0, len(doc.nodes[node].text));
+}
+
+/// The number value of a number node, or 0.0 otherwise.
+#[stable]
+pub fn json_number(doc: &JsonDoc, node: i64) -> f64 {
+    if node < 0 || node >= len(doc.nodes) { return 0.0; }
+    if doc.nodes[node].kind != 2 { return 0.0; }
+    return doc.nodes[node].number;
+}
+
+/// The boolean value of a bool node, or false otherwise.
+#[stable]
+pub fn json_boolean(doc: &JsonDoc, node: i64) -> bool {
+    if node < 0 || node >= len(doc.nodes) { return false; }
+    if doc.nodes[node].kind != 1 { return false; }
+    return doc.nodes[node].flag;
+}
+
+/// The member name of an object value, or the empty string at the root.
+#[stable]
+pub fn json_key(doc: &JsonDoc, node: i64) -> string {
+    if node < 0 || node >= len(doc.nodes) { return ""; }
+    return slice(doc.nodes[node].key, 0, len(doc.nodes[node].key));
+}
+
+impl JsonDoc {
+    fn parse_document(&mut self) -> i64 {
+        self.skip_ws();
+        if self.at >= len(self.raw) {
+            self.set_error("empty document", self.at);
+            return -1;
+        }
+        let root = self.parse_value("", -1, 0, 0);
+        if self.failed { return -1; }
+        self.skip_ws();
+        if self.at < len(self.raw) {
+            self.set_error("trailing characters after the root value", self.at);
+            return -1;
+        }
+        return root;
+    }
+
+    fn parse_value(&mut self, key: &string, parent: i64, position: i64, depth: i64) -> i64 {
+        if depth > 128 {
+            self.set_error("nesting is deeper than 128 levels", self.at);
+            return -1;
+        }
+        self.skip_ws();
+        if self.at >= len(self.raw) {
+            self.set_error("expected a value", self.at);
+            return -1;
+        }
+        let b = self.raw[self.at];
+        if b == 123 { return self.parse_object(key, parent, position, depth); }
+        if b == 91 { return self.parse_array(key, parent, position, depth); }
+        if b == 34 {
+            let value = self.parse_string();
+            if self.failed { return -1; }
+            return self.add_node(3, false, 0.0, value, key, parent, position);
+        }
+        if b == 116 {
+            if self.expect_literal("true") { return self.add_node(1, true, 0.0, "", key, parent, position); }
+            self.set_error("expected 'true'", self.at);
+            return -1;
+        }
+        if b == 102 {
+            if self.expect_literal("false") { return self.add_node(1, false, 0.0, "", key, parent, position); }
+            self.set_error("expected 'false'", self.at);
+            return -1;
+        }
+        if b == 110 {
+            if self.expect_literal("null") { return self.add_node(0, false, 0.0, "", key, parent, position); }
+            self.set_error("expected 'null'", self.at);
+            return -1;
+        }
+        if b == 45 || (b >= 48 && b <= 57) {
+            let start = self.at;
+            let value = self.parse_number();
+            if self.failed { return -1; }
+            let lexeme = slice(self.text, start, self.at);
+            return self.add_node(2, false, value, lexeme, key, parent, position);
+        }
+        self.set_error("unexpected character where a value is expected", self.at);
+        return -1;
+    }
+
+    fn parse_object(&mut self, key: &string, parent: i64, position: i64, depth: i64) -> i64 {
+        let id = self.add_node(5, false, 0.0, "", key, parent, position);
+        self.at = self.at + 1;
+        self.skip_ws();
+        if self.peek() == 125 {
+            self.at = self.at + 1;
+            return id;
+        }
+        var index = 0;
+        while true {
+            self.skip_ws();
+            if self.peek() != 34 {
+                self.set_error("expected a quoted object key", self.at);
+                return -1;
+            }
+            let member = self.parse_string();
+            if self.failed { return -1; }
+            self.skip_ws();
+            if self.peek() != 58 {
+                self.set_error("expected ':' after the object key", self.at);
+                return -1;
+            }
+            self.at = self.at + 1;
+            let child = self.parse_value(member, id, index, depth + 1);
+            if self.failed { return -1; }
+            index = index + 1;
+            self.skip_ws();
+            let b = self.peek();
+            if b == 44 {
+                self.at = self.at + 1;
+                continue;
+            }
+            if b == 125 {
+                self.at = self.at + 1;
+                return id;
+            }
+            self.set_error("expected ',' or '}' in the object", self.at);
+            return -1;
+        }
+        return id;
+    }
+
+    fn parse_array(&mut self, key: &string, parent: i64, position: i64, depth: i64) -> i64 {
+        let id = self.add_node(4, false, 0.0, "", key, parent, position);
+        self.at = self.at + 1;
+        self.skip_ws();
+        if self.peek() == 93 {
+            self.at = self.at + 1;
+            return id;
+        }
+        var index = 0;
+        while true {
+            let child = self.parse_value("", id, index, depth + 1);
+            if self.failed { return -1; }
+            index = index + 1;
+            self.skip_ws();
+            let b = self.peek();
+            if b == 44 {
+                self.at = self.at + 1;
+                continue;
+            }
+            if b == 93 {
+                self.at = self.at + 1;
+                return id;
+            }
+            self.set_error("expected ',' or ']' in the array", self.at);
+            return -1;
+        }
+        return id;
+    }
+
+    fn parse_string(&mut self) -> string {
+        let start = self.at;
+        self.at = self.at + 1;
+        let content_start = self.at;
+        var escaped = false;
+        while self.at < len(self.raw) {
+            let b = self.raw[self.at];
+            if b == 34 { break; }
+            if b == 92 {
+                escaped = true;
+                self.at = self.at + 2;
+                continue;
+            }
+            self.at = self.at + 1;
+        }
+        if self.at >= len(self.raw) {
+            self.set_error("unterminated string", start);
+            return "";
+        }
+        let content_end = self.at;
+        self.at = self.at + 1;
+        if !escaped {
+            return slice(self.text, content_start, content_end);
+        }
+        return self.decode_escaped(content_start, content_end);
+    }
+
+    fn decode_escaped(&mut self, start: i64, end: i64) -> string {
+        var out: Vec[i64] = vec[];
+        var i = start;
+        while i < end {
+            let b = self.raw[i];
+            if b != 92 {
+                push(out, b);
+                i = i + 1;
+                continue;
+            }
+            i = i + 1;
+            if i >= end {
+                self.set_error("truncated escape", i);
+                return "";
+            }
+            let e = self.raw[i];
+            i = i + 1;
+            if e == 34 { push(out, 34); }
+            else if e == 92 { push(out, 92); }
+            else if e == 47 { push(out, 47); }
+            else if e == 98 { push(out, 8); }
+            else if e == 102 { push(out, 12); }
+            else if e == 110 { push(out, 10); }
+            else if e == 114 { push(out, 13); }
+            else if e == 116 { push(out, 9); }
+            else if e == 117 {
+                var scalar = self.read_hex4(i);
+                if self.failed { return ""; }
+                i = i + 4;
+                if scalar >= 55296 && scalar <= 56319 {
+                    if i + 6 <= end && self.raw[i] == 92 && self.raw[i + 1] == 117 {
+                        let low = self.read_hex4(i + 2);
+                        if self.failed { return ""; }
+                        if low < 56320 || low > 57343 {
+                            self.set_error("invalid low surrogate", i);
+                            return "";
+                        }
+                        scalar = 65536 + ((scalar - 55296) << 10) + (low - 56320);
+                        i = i + 6;
+                    } else {
+                        self.set_error("unpaired high surrogate", i);
+                        return "";
+                    }
+                } else if scalar >= 56320 && scalar <= 57343 {
+                    self.set_error("unpaired low surrogate", i);
+                    return "";
+                }
+                if scalar < 128 {
+                    push(out, scalar);
+                } else if scalar < 2048 {
+                    push(out, 192 | (scalar >> 6));
+                    push(out, 128 | (scalar &63));
+                } else if scalar < 65536 {
+                    push(out, 224 | (scalar >> 12));
+                    push(out, 128 | ((scalar >> 6) &63));
+                    push(out, 128 | (scalar &63));
+                } else {
+                    push(out, 240 | (scalar >> 18));
+                    push(out, 128 | ((scalar >> 12) &63));
+                    push(out, 128 | ((scalar >> 6) &63));
+                    push(out, 128 | (scalar &63));
+                }
+            } else {
+                self.set_error("invalid escape sequence", i);
+                return "";
+            }
+        }
+        return bytes_to_text(&out);
+    }
+
+    fn read_hex4(&mut self, at: i64) -> i64 {
+        var value = 0;
+        var i = 0;
+        while i < 4 {
+            if at + i >= len(self.raw) {
+                self.set_error("truncated \\u escape", at);
+                return 0;
+            }
+            let b = self.raw[at + i];
+            var digit = -1;
+            if b >= 48 && b <= 57 { digit = b - 48; }
+            else if b >= 65 && b <= 70 { digit = b - 55; }
+            else if b >= 97 && b <= 102 { digit = b - 87; }
+            if digit < 0 {
+                self.set_error("invalid hex digit in \\u escape", at + i);
+                return 0;
+            }
+            value = (value << 4) | digit;
+            i = i + 1;
+        }
+        return value;
+    }
+
+    fn parse_number(&mut self) -> f64 {
+        let start = self.at;
+        while self.at < len(self.raw) {
+            let b = self.raw[self.at];
+            if (b >= 48 && b <= 57) || b == 43 || b == 45 || b == 46 || b == 101 || b == 69 {
+                self.at = self.at + 1;
+            } else {
+                break;
+            }
+        }
+        let lexeme = slice(self.text, start, self.at);
+        match parse_float(lexeme) {
+            FloatResult::Ok(value) => { return value; }
+            FloatResult::Err(_) => {
+                self.set_error("invalid number", start);
+                return 0.0;
+            }
+        }
+    }
+
+    fn expect_literal(&mut self, word: &string) -> bool {
+        let size = len(word);
+        if self.at + size > len(self.raw) { return false; }
+        if slice(self.text, self.at, self.at + size) != word { return false; }
+        self.at = self.at + size;
+        return true;
+    }
+
+    fn add_node(&mut self, kind: i64, flag: bool, number: f64, text: &string, key: &string, parent: i64, position: i64) -> i64 {
+        let id = len(self.nodes);
+        push(self.nodes, JsonNode {
+            kind: kind,
+            flag: flag,
+            number: number,
+            text: slice(text, 0, len(text)),
+            key: slice(key, 0, len(key)),
+            parent: parent,
+            position: position,
+        });
+        return id;
+    }
+
+    fn skip_ws(&mut self) -> () {
+        while self.at < len(self.raw) {
+            let b = self.raw[self.at];
+            if b == 32 || b == 9 || b == 10 || b == 13 {
+                self.at = self.at + 1;
+            } else {
+                return;
+            }
+        }
+    }
+
+    fn peek(&self) -> i64 {
+        if self.at >= len(self.raw) { return -1; }
+        return self.raw[self.at];
+    }
+
+    fn set_error(&mut self, message: &string, offset: i64) -> () {
+        if self.failed { return; }
+        self.failed = true;
+        self.error = slice(message, 0, len(message));
+        self.error_offset = offset;
+    }
+}
+
+/// Serialize a node back to compact JSON text. Numbers keep their original
+/// lexeme, so a parse/write round trip preserves formatting inside numbers.
+#[stable]
+pub fn json_write(doc: &JsonDoc, node: i64) -> string {
+    if node < 0 || node >= len(doc.nodes) { return "null"; }
+    let kind = doc.nodes[node].kind;
+    if kind == 0 { return "null"; }
+    if kind == 1 {
+        if doc.nodes[node].flag { return "true"; }
+        return "false";
+    }
+    if kind == 2 {
+        return slice(doc.nodes[node].text, 0, len(doc.nodes[node].text));
+    }
+    if kind == 3 {
+        return json_quote(json_text(doc, node));
+    }
+    let count = json_count(doc, node);
+    var i = 0;
+    if kind == 4 {
+        var array = "[";
+        while i < count {
+            if i > 0 { array += ","; }
+            array += json_write(doc, json_child(doc, node, i));
+            i = i + 1;
+        }
+        return array + "]";
+    }
+    var object = "{";
+    while i < count {
+        if i > 0 { object += ","; }
+        let child = json_child(doc, node, i);
+        object += json_quote(json_key(doc, child));
+        object += ":";
+        object += json_write(doc, child);
+        i = i + 1;
+    }
+    return object + "}";
+}
+
+/// Quote and escape one string as a JSON string literal.
+#[stable]
+pub fn json_quote(text: &string) -> string {
+    let raw = bytes(text);
+    let quote = to_string(34 as u32 as char);
+    var out = to_string(34 as u32 as char);
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b == 34 { out += json_escaped(quote); }
+        else if b == 92 { out += json_escaped(to_string(92 as u32 as char)); }
+        else if b == 10 { out += json_escaped("n"); }
+        else if b == 13 { out += json_escaped("r"); }
+        else if b == 9 { out += json_escaped("t"); }
+        else if b == 8 { out += json_escaped("b"); }
+        else if b == 12 { out += json_escaped("f"); }
+        else if b < 32 {
+            out += json_escaped("u00" + json_hex_digit(b >> 4) + json_hex_digit(b &15));
+        } else {
+            let end = utf8_next_boundary(&raw, i);
+            out += to_string(slice(text, i, end));
+            i = end;
+            continue;
+        }
+        i = i + 1;
+    }
+    return out + quote;
+}
+
+fn json_escaped(body: &string) -> string {
+    return to_string(92 as u32 as char) + body;
+}
+
+fn json_hex_digit(value: i64) -> string {
+    return slice("0123456789abcdef", value, value + 1);
+}
+
+// Decode the byte vector this file builds into a string. The vector holds a
+// well-formed UTF-8 sequence produced by the escape decoder above, so each
+// lead byte names a width the decoder itself wrote.
+fn bytes_to_text(data: &Vec[i64]) -> string {
+    var out = "";
+    var i = 0;
+    while i < len(data) {
+        let b = data[i];
+        var scalar = 0;
+        var width = 1;
+        if b < 128 {
+            scalar = b;
+        } else if b < 224 {
+            scalar = ((b &31) << 6) | (data[i + 1] &63);
+            width = 2;
+        } else if b < 240 {
+            scalar = ((b &15) << 12) | ((data[i + 1] &63) << 6) | (data[i + 2] &63);
+            width = 3;
+        } else {
+            scalar = ((b &7) << 18) | ((data[i + 1] &63) << 12) | ((data[i + 2] &63) << 6) | (data[i + 3] &63);
+            width = 4;
+        }
+        out += to_string(scalar as u32 as char);
+        i = i + width;
+    }
+    return out;
+}
+
+
+fn toml_is_ws(b: i64) -> bool {
+    return b == 32 || b == 9 || b == 13;
+}
+
+fn toml_skip_ws(raw: &Vec[i64], start: i64, end: i64) -> i64 {
+    var i = start;
+    while i < end && toml_is_ws(raw[i]) {
+        i += 1;
+    }
+    return i;
+}
+
+fn rtrim_ws(raw: &Vec[i64], start: i64, end: i64) -> i64 {
+    var hi = end;
+    while hi > start && toml_is_ws(raw[hi - 1]) {
+        hi -= 1;
+    }
+    return hi;
+}
+
+fn toml_find_entry_index(doc: &TomlDoc, table: &string, key: &string) -> i64 {
+    let n = len(doc.keys);
+    var i = 0;
+    while i < n {
+        if doc.tables[i] == to_string(table) && doc.keys[i] == to_string(key) {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+fn toml_set_entry(
+doc: &mut TomlDoc,
+table: string,
+key: string,
+kind: i64,
+sval: string,
+ival: i64,
+bval: bool
+) {
+    let n = len(doc.keys);
+    var found = -1;
+    var i = 0;
+    while i < n {
+        if doc.tables[i] == table && doc.keys[i] == key {
+            found = i;
+            break;
+        }
+        i += 1;
+    }
+    if found >= 0 {
+        doc.kinds[found] = kind;
+        doc.str_vals[found] = sval;
+        doc.int_vals[found] = ival;
+        doc.bool_vals[found] = bval;
+    } else {
+        push(doc.tables, table);
+        push(doc.keys, key);
+        push(doc.kinds, kind);
+        push(doc.str_vals, sval);
+        push(doc.int_vals, ival);
+        push(doc.bool_vals, bval);
+    }
+}
+
+fn parse_quoted_string(text: &string, raw: &Vec[i64], start: i64, end: i64) -> string {
+    var out = "";
+    var ok = false;
+    var i = start + 1;
+    var seg_start = i;
+    while i < end {
+        let b = raw[i];
+        if b == 34 {
+            out += to_string(slice(text, seg_start, i));
+            let tail = toml_skip_ws(raw, i + 1, end);
+            if tail >= end || raw[tail] == 35 {
+                ok = true;
+            }
+            break;
+        }
+        if b == 92 {
+            out += to_string(slice(text, seg_start, i));
+            i += 1;
+            if i >= end {
+                break;
+            }
+            let esc = raw[i];
+            if esc == 34 {
+                out += "\"";
+            } else if esc == 92 {
+                out += "\\";
+            } else if esc == 110 {
+                out += "\n";
+            } else if esc == 116 {
+                out += "\t";
+            } else if esc == 114 {
+                out += "\r";
+            } else {
+                out += to_string(slice(text, i, i + 1));
+            }
+            i += 1;
+            seg_start = i;
+        } else {
+            i += 1;
+        }
+    }
+    if !ok {
+        return "";
+    }
+    return out;
+}
+
+fn has_valid_closing_quote(raw: &Vec[i64], start: i64, end: i64) -> bool {
+    var i = start + 1;
+    while i < end {
+        let b = raw[i];
+        if b == 34 {
+            let tail = toml_skip_ws(raw, i + 1, end);
+            return tail >= end || raw[tail] == 35;
+        }
+        if b == 92 {
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    return false;
+}
+
+fn parse_signed_int(raw: &Vec[i64], start: i64, end: i64) -> Vec[i64] {
+    var ok = true;
+    var val = 0;
+    if start >= end {
+        ok = false;
+    } else {
+        var i = start;
+        var neg = false;
+        if raw[i] == 45 {
+            neg = true;
+            i += 1;
+        } else if raw[i] == 43 {
+            i += 1;
+        }
+        if i >= end {
+            ok = false;
+        }
+        while ok && i < end {
+            let b = raw[i];
+            if b < 48 || b > 57 {
+                ok = false;
+                break;
+            }
+            let digit = b - 48;
+            if neg {
+                if val < (-9223372036854775807 - 1 + digit) / 10 {
+                    ok = false;
+                    break;
+                }
+                val = val * 10 - digit;
+            } else {
+                if val > (9223372036854775807 - digit) / 10 {
+                    ok = false;
+                    break;
+                }
+                val = val * 10 + digit;
+            }
+            i += 1;
+        }
+    }
+    var res: Vec[i64] = vec[];
+    if ok {
+        push(res, 1);
+        push(res, val);
+    } else {
+        push(res, 0);
+        push(res, 0);
+    }
+    return res;
+}
+
+/// Parse a minimal TOML document into a `TomlDoc`.
+/// Supports `[table]` headers, `key = "string"` (with `\"`, `\\`, `\n`, `\t`, `\r`),
+/// `key = <int>`, `key = true|false`, and `#` line or inline comments.
+pub fn toml_parse(text: &string) -> TomlDoc {
+    let raw = bytes(text);
+    let n = len(raw);
+    var doc = TomlDoc {
+        tables: vec[],
+        keys: vec[],
+        kinds: vec[],
+        str_vals: vec[],
+        int_vals: vec[],
+        bool_vals: vec[],
+    };
+    var current_table = "";
+    var line_start = 0;
+
+    while line_start < n {
+        var line_end = line_start;
+        while line_end < n && raw[line_end] != 10 {
+            line_end += 1;
+        }
+
+        let lo = toml_skip_ws(&raw, line_start, line_end);
+        let hi = rtrim_ws(&raw, lo, line_end);
+
+        if lo < hi && raw[lo] != 35 {
+            if raw[lo] == 91 {
+                var close = lo + 1;
+                while close < hi && raw[close] != 93 {
+                    close += 1;
+                }
+                if close < hi {
+                    let tail = toml_skip_ws(&raw, close + 1, hi);
+                    if tail >= hi || raw[tail] == 35 {
+                        let t_lo = toml_skip_ws(&raw, lo + 1, close);
+                        let t_hi = rtrim_ws(&raw, t_lo, close);
+                        if t_lo < t_hi {
+                            current_table = to_string(slice(text, t_lo, t_hi));
+                        }
+                    }
+                }
+            } else {
+                var eq = lo;
+                while eq < hi && raw[eq] != 61 {
+                    eq += 1;
+                }
+                if eq < hi {
+                    let k_hi = rtrim_ws(&raw, lo, eq);
+                    let v_lo = toml_skip_ws(&raw, eq + 1, hi);
+                    if lo < k_hi && v_lo < hi {
+                        let key = to_string(slice(text, lo, k_hi));
+                        if raw[v_lo] == 34 {
+                            if has_valid_closing_quote(&raw, v_lo, hi) {
+                                let sval = parse_quoted_string(text, &raw, v_lo, hi);
+                                toml_set_entry(&mut doc, to_string(current_table), key, 0, sval, 0, false);
+                            }
+                        } else {
+                            var comment_at = v_lo;
+                            while comment_at < hi && raw[comment_at] != 35 {
+                                comment_at += 1;
+                            }
+                            let v_hi = rtrim_ws(&raw, v_lo, comment_at);
+                            if v_lo < v_hi {
+                                let tok = slice(text, v_lo, v_hi);
+                                if tok == "true" {
+                                    toml_set_entry(&mut doc, to_string(current_table), key, 2, "", 0, true);
+                                } else if tok == "false" {
+                                    toml_set_entry(&mut doc, to_string(current_table), key, 2, "", 0, false);
+                                } else {
+                                    let parsed = parse_signed_int(&raw, v_lo, v_hi);
+                                    if parsed[0] == 1 {
+                                        toml_set_entry(&mut doc, to_string(current_table), key, 1, "", parsed[1], false);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        line_start = line_end + 1;
+    }
+
+    return doc;
+}
+
+/// Return `true` if `doc` contains an entry for `key` under `table`.
+/// Use `""` for `table` to look up top-level keys outside any `[table]`.
+pub fn toml_has(doc: &TomlDoc, table: &string, key: &string) -> bool {
+    return toml_find_entry_index(doc, table, key) >= 0;
+}
+
+/// Return the string value for `key` under `table`, or a copy of `fallback`
+/// when absent or when the entry is not a string.
+pub fn toml_get_str(doc: &TomlDoc, table: &string, key: &string, fallback: &string) -> string {
+    let idx = toml_find_entry_index(doc, table, key);
+    if idx < 0 || doc.kinds[idx] != 0 {
+        return to_string(fallback);
+    }
+    return to_string(doc.str_vals[idx]);
+}
+
+/// Return the integer value for `key` under `table`, or `fallback`
+/// when absent or when the entry is not an integer.
+pub fn toml_get_int(doc: &TomlDoc, table: &string, key: &string, fallback: i64) -> i64 {
+    let idx = toml_find_entry_index(doc, table, key);
+    if idx < 0 || doc.kinds[idx] != 1 {
+        return fallback;
+    }
+    return doc.int_vals[idx];
+}
+
+/// Return the boolean value for `key` under `table`, or `fallback`
+/// when absent or when the entry is not a boolean.
+pub fn toml_get_bool(doc: &TomlDoc, table: &string, key: &string, fallback: bool) -> bool {
+    let idx = toml_find_entry_index(doc, table, key);
+    if idx < 0 || doc.kinds[idx] != 2 {
+        return fallback;
+    }
+    return doc.bool_vals[idx];
+}
+
+/// Return the total number of entries in `doc`.
+pub fn toml_count(doc: &TomlDoc) -> i64 {
+    return len(doc.keys);
+}
+
+fn scan_of(at: i64, error: &string) -> Scan {
+    return Scan { at: at, ok: false, error: to_string(error) };
+}
+
+fn ok_scan(at: i64) -> Scan {
+    return Scan { at: at, ok: true, error: "" };
+}
+
+fn skip_ws(raw: &vec, at: i64) -> i64 {
+    var i = at;
+    while i < len(raw) {
+        let b = raw[i];
+        if b == 32 || b == 9 || b == 10 || b == 13 {
+            i += 1;
+        } else {
+            return i;
+        }
+    }
+    return i;
+}
+
+fn hex_digit_value(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; }
+    if b >= 97 && b <= 102 { return b - 87; }
+    if b >= 65 && b <= 70 { return b - 55; }
+    return -1;
+}
+
+fn scan_string(raw: &vec, at: i64) -> Scan {
+    if at >= len(raw) { return scan_of(at, "unterminated string"); }
+    if raw[at] != 34 { return scan_of(at, "expected string"); }
+    var i = at + 1;
+    while i < len(raw) {
+        let b = raw[i];
+        if b == 34 { return ok_scan(i + 1); }
+        if b < 32 { return scan_of(i, "control character in string"); }
+        if b == 92 {
+            i += 1;
+            if i >= len(raw) { return scan_of(i, "unterminated escape"); }
+            let e = raw[i];
+            if e == 34 || e == 92 || e == 47 || e == 98 || e == 102 || e == 110 || e == 114 || e == 116 {
+                i += 1;
+            } else if e == 117 {
+                if i + 4 >= len(raw) { return scan_of(i, "short \\u escape"); }
+                var k = 1;
+                while k <= 4 {
+                    if hex_digit_value(raw[i + k]) < 0 { return scan_of(i + k, "bad \\u digit"); }
+                    k += 1;
+                }
+                i += 5;
+            } else {
+                return scan_of(i, "bad escape");
+            }
+        } else {
+            i += 1;
+        }
+    }
+    return scan_of(i, "unterminated string");
+}
+
+fn scan_number(raw: &vec, at: i64) -> Scan {
+    var i = at;
+    if i < len(raw) && raw[i] == 45 { i += 1; }
+    if i >= len(raw) { return scan_of(i, "short number"); }
+    if raw[i] == 48 {
+        i += 1;
+    } else if raw[i] >= 49 && raw[i] <= 57 {
+        while i < len(raw) && raw[i] >= 48 && raw[i] <= 57 { i += 1; }
+    } else {
+        return scan_of(i, "expected digit");
+    }
+    if i < len(raw) && raw[i] == 46 {
+        i += 1;
+        if i >= len(raw) || raw[i] < 48 || raw[i] > 57 { return scan_of(i, "expected fraction digit"); }
+        while i < len(raw) && raw[i] >= 48 && raw[i] <= 57 { i += 1; }
+    }
+    if i < len(raw) && (raw[i] == 101 || raw[i] == 69) {
+        i += 1;
+        if i < len(raw) && (raw[i] == 43 || raw[i] == 45) { i += 1; }
+        if i >= len(raw) || raw[i] < 48 || raw[i] > 57 { return scan_of(i, "expected exponent digit"); }
+        while i < len(raw) && raw[i] >= 48 && raw[i] <= 57 { i += 1; }
+    }
+    return ok_scan(i);
+}
+
+fn literal_at(raw: &vec, at: i64, word: &string) -> bool {
+    let want = bytes(word);
+    if at + len(want) > len(raw) { return false; }
+    var i = 0;
+    while i < len(want) {
+        if raw[at + i] != want[i] { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn scan_value(raw: &vec, at: i64, depth: i64) -> Scan {
+    if depth > 128 { return scan_of(at, "nesting too deep"); }
+    let i = skip_ws(raw, at);
+    if i >= len(raw) { return scan_of(i, "unexpected end"); }
+    let b = raw[i];
+    if b == 123 {
+        var j = skip_ws(raw, i + 1);
+        if j < len(raw) && raw[j] == 125 { return ok_scan(j + 1); }
+        while true {
+            let key = scan_string(raw, skip_ws(raw, j));
+            let key_at = key.at;
+            let key_ok = key.ok;
+            if !key_ok { return key; }
+            j = skip_ws(raw, key_at);
+            if j >= len(raw) || raw[j] != 58 { return scan_of(j, "expected ':'"); }
+            j = skip_ws(raw, j + 1);
+            let value = scan_value(raw, j, depth + 1);
+            let value_at = value.at;
+            let value_ok = value.ok;
+            if !value_ok { return value; }
+            j = skip_ws(raw, value_at);
+            if j < len(raw) && raw[j] == 44 { j = skip_ws(raw, j + 1); continue; }
+            if j < len(raw) && raw[j] == 125 { return ok_scan(j + 1); }
+            return scan_of(j, "expected ',' or '}'");
+        }
+    }
+    if b == 91 {
+        var j = skip_ws(raw, i + 1);
+        if j < len(raw) && raw[j] == 93 { return ok_scan(j + 1); }
+        while true {
+            let value = scan_value(raw, j, depth + 1);
+            let value_at = value.at;
+            let value_ok = value.ok;
+            if !value_ok { return value; }
+            j = skip_ws(raw, value_at);
+            if j < len(raw) && raw[j] == 44 { j = skip_ws(raw, j + 1); continue; }
+            if j < len(raw) && raw[j] == 93 { return ok_scan(j + 1); }
+            return scan_of(j, "expected ',' or ']'");
+        }
+    }
+    if b == 34 { return scan_string(raw, i); }
+    if b == 116 {
+        if literal_at(raw, i, "true") { return ok_scan(i + 4); }
+        return scan_of(i, "bad literal");
+    }
+    if b == 102 {
+        if literal_at(raw, i, "false") { return ok_scan(i + 5); }
+        return scan_of(i, "bad literal");
+    }
+    if b == 110 {
+        if literal_at(raw, i, "null") { return ok_scan(i + 4); }
+        return scan_of(i, "bad literal");
+    }
+    if b == 45 || (b >= 48 && b <= 57) { return scan_number(raw, i); }
+    return scan_of(i, "unexpected character");
+}
+
+// The string at `path`, or `fallback` when it is missing or has another type.
+// A string value has its JSON escapes decoded by `json_get`; an object or
+// array keeps its raw JSON text, which is still useful for logging.
+pub fn json_text_or(doc: &string, path: &string, fallback: &string) -> string {
+    let found = json_get(doc, path);
+    match found {
+        ReadResult::Ok(text) => { return to_string(text); }
+        ReadResult::Err(_) => { return to_string(fallback); }
+    }
+}
+
+// The integer at `path`, or `fallback` when it is missing, fractional, or out
+// of i64 range (`json_int` rejects decimals and exponents).
+pub fn json_int_or(doc: &string, path: &string, fallback: i64) -> i64 {
+    let found = json_int(doc, path);
+    match found {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return fallback; }
+    }
+}
+
+// The boolean at `path`, or `fallback` when it is missing or not `true`/`false`.
+pub fn json_bool_or(doc: &string, path: &string, fallback: bool) -> bool {
+    let found = json_bool(doc, path);
+    match found {
+        BoolResult::Ok(value) => { return value; }
+        BoolResult::Err(_) => { return fallback; }
+    }
+}
+
+// The number at `path` as f64, or `fallback` when it is missing or not a
+// number. Uses `parse_float_or`, so a valid JSON number outside f64 range
+// falls back instead of trapping.
+pub fn json_float_or(doc: &string, path: &string, fallback: f64) -> f64 {
+    let found = json_get(doc, path);
+    match found {
+        ReadResult::Ok(text) => { return parse_float_or(text, fallback); }
+        ReadResult::Err(_) => { return fallback; }
+    }
+}
+
+// Validate a document. Ok(end) reports the byte offset just past it.
+pub fn validate(text: &string) -> IntResult {
+    let raw = bytes(text);
+    let head = scan_value(&raw, 0, 0);
+    if !head.ok { return IntResult::Err(slice(head.error, 0, len(head.error))); }
+    let end = skip_ws(&raw, head.at);
+    if end != len(raw) { return IntResult::Err("trailing characters"); }
+    return IntResult::Ok(end);
+}
+
+// Escape a string for a JSON document (without the surrounding quotes).
+pub fn escape(text: &string) -> string {
+    let raw = bytes(text);
+    var out = "";
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b == 34 { out += "\\\""; }
+        else if b == 92 { out += "\\\\"; }
+        else if b == 10 { out += "\\n"; }
+        else if b == 13 { out += "\\r"; }
+        else if b == 9 { out += "\\t"; }
+        else if b < 32 {
+            out += "\\u00";
+            out += slice("0123456789abcdef", b / 16, b / 16 + 1);
+            out += slice("0123456789abcdef", b % 16, b % 16 + 1);
+        }
+        else {
+            let end = utf8_next_boundary(&raw, i);
+            out += slice(text, i, end);
+            i = end - 1;
+        }
+        i += 1;
+    }
+    return out;
+}
+
+// A complete JSON string literal, quotes included.
+pub fn quote(text: &string) -> string {
+    return "\"" + escape(text) + "\"";
+}
+
+// "name":value where value is already JSON text.
+pub fn field(name: &string, value: &string) -> string {
+    return quote(name) + ":" + to_string(value);
+}
+
+// Compose an object from pre-rendered members, in the order given.
+pub fn object(members: &vec[string]) -> string {
+    var out = "{";
+    var i = 0;
+    while i < len(members) {
+        if i > 0 { out += ","; }
+        out += slice(members[i], 0, len(members[i]));
+        i += 1;
+    }
+    out += "}";
+    return out;
+}
+
+pub fn array(items: &vec[string]) -> string {
+    var out = "[";
+    var i = 0;
+    while i < len(items) {
+        if i > 0 { out += ","; }
+        out += slice(items[i], 0, len(items[i]));
+        i += 1;
+    }
+    out += "]";
+    return out;
+}
+
+// A finite f64 as JSON text; NaN and infinities render as null, the spelling
+// JSON has for "no number".
+pub fn number(value: f64) -> string {
+    if value != value { return "null"; }
+    let text = to_string(value);
+    if text == "inf" || text == "-inf" { return "null"; }
+    return text;
+}

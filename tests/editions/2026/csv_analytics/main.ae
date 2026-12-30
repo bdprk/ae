@@ -6,11 +6,11 @@
 // Frozen Edition 2026 corpus member; packaged from examples/csv_analytics.ae
 // with std imports rewritten to the repository-relative `std/...` form.
 
-use "std/core/csv.ae";
-use "std/core/parse.ae";
-use "std/core/fmt.ae";
+use "../../../../std/os/format.ae";
+use "../../../../std/core/parse.ae";
+use "../../../../std/core/fmt.ae";
 
-fn pad_right(text: &string, width: i64) -> string {
+fn pad_right_ws(text: &string, width: i64) -> string {
     var out = slice(text, 0, len(text));
     var need = width - len(text);
     while need > 0 {
@@ -20,7 +20,7 @@ fn pad_right(text: &string, width: i64) -> string {
     return out;
 }
 
-fn pad_left(text: &string, width: i64) -> string {
+fn pad_left_ws(text: &string, width: i64) -> string {
     var pad = "";
     var need = width - len(text);
     while need > 0 {
@@ -75,11 +75,11 @@ fn main() {
         else if region == "south" { south_units += units; }
         else if region == "west" { west_units += units; }
 
-        let line = pad_right(sku, 5)
-        + " | " + pad_right(desc, 20)
-        + " | " + pad_right(region, 6)
+        let line = pad_right_ws(sku, 5)
+        + " | " + pad_right_ws(desc, 20)
+        + " | " + pad_right_ws(region, 6)
         + " | " + align_right(units, 5)
-        + " | " + pad_left("$" + format_fixed(line_total, 2), 12);
+        + " | " + pad_left_ws("$" + format_fixed(line_total, 2), 12);
         print(line);
         i += 1;
     }

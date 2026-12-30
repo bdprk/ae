@@ -1,4 +1,4 @@
-use "../std/std/cli_flags.ae";
+use "../std/os/cli.ae";
 
 fn main() {
     var argv: Vec[string] = Vec[];

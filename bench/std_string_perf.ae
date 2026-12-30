@@ -2,9 +2,9 @@
 // Measures O(N) throughput of bytes_as_text, base64_encode_bytes, and percent_encode on 32 KiB payloads.
 
 use "../std/alloc/bytes.ae";
-use "../std/std/base64.ae";
-use "../std/core/url.ae";
-use "../std/std/time.ae";
+use "../std/os/codec.ae";
+use "../std/os/codec.ae";
+use "../std/core/time.ae";
 
 fn main() {
     var raw: Vec[i64] = Vec[];

@@ -1,5 +1,5 @@
-use "std/std/gitignore.ae";
-use "std/std/fs.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/fs.ae";
 
 fn main() {
     let ignore = gitignore_new("# comment\nbuild/\n*.log\n!keep.log\nsrc/**/gen/*.ae\n");

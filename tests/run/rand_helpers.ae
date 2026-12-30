@@ -1,5 +1,5 @@
 // std/core/rand.ae: deterministic, reproducible PRNG with no global state.
-use "../../std/core/rand.ae";
+use "../../std/core/num.ae";
 
 fn show(state: i64, n: i64) {
     print(rng_value(state));

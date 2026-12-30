@@ -1,5 +1,5 @@
 // B7: Arc[T] covers the copy-semantics scalar payloads.
-use "../../std/std/sync/arc.ae";
+use "../../std/os/sync.ae";
 
 fn main() {
     let number: Arc[i64] = arc_new(5);

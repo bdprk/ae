@@ -1,6 +1,6 @@
-use "std/alloc/bytes.ae";
-use "std/std/deflate.ae";
-use "std/std/gzip.ae";
+use "../../std/alloc/bytes.ae";
+use "../../std/os/format.ae";
+use "../../std/os/format.ae";
 
 fn main() {
     let text = "hello gzip encoder hello gzip encoder\n";

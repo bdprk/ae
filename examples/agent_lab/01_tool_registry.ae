@@ -9,10 +9,10 @@
 //
 // Expected: LAB01_OK.
 
-use "std/std/agent.ae";
-use "std/std/tool.ae";
-use "std/std/fs.ae";
-use "std/core/json_value.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/fs.ae";
+use "../../std/os/json.ae";
 
 struct NoteTool {
     root: string,

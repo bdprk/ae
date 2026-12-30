@@ -1,7 +1,7 @@
 // Historical and current imports must load the same module only once.
-use "std/std/mcp_tools.ae";
-use "std/std/mcp.ae";
-use "std/core/json_value.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/json.ae";
 
 fn main() {
     let init = mcp_tools_initialize_request(1, "ae-agent", "1.0");

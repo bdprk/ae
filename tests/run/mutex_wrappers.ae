@@ -1,5 +1,5 @@
 // B7: typed Mutex[T] constructors.
-use "../../std/std/sync/mutex.ae";
+use "../../std/os/sync.ae";
 
 fn main() {
     let a: Mutex[i64] = mutex_i64_new(0);

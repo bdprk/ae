@@ -1,4 +1,4 @@
-use "../std/std/env.ae";
+use "../std/os/env.ae";
 
 fn main() {
     assert(is_valid_port(80));

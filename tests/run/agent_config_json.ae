@@ -1,5 +1,5 @@
-use "std/std/agent.ae";
-use "std/std/fs.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/fs.ae";
 
 fn main() {
     let text = "{\"model\":\"claude\",\"base_url\":\"https://example.test\",\"api_key\":\"secret\",\"max_turns\":9,\"timeout_ms\":1234,\"provider\":\"anthropic\",\"target\":\"/v1/messages\"}";

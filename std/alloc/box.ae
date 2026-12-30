@@ -1,4 +1,5 @@
 // std/alloc/box.ae
+// Consolidated from: box.ae, rc.ae
 // Core Box[T] unique heap ownership wrapper (M1.4 / M1.10, P4.1).
 //
 // A `Box[T]` owns one heap slot holding a `T`. Allocation goes through the
@@ -10,8 +11,16 @@
 // input-tied borrow return is the lifetime-inference item, P3.4); until it
 // lands, read the payload through the raw-pointer views the module's
 // callers own, or keep payloads Copy.
+// Core Rc[T] shared ownership (P4.1).
+// An `Rc[T]` owns one heap slot holding a `T` plus a reference count. Clones
+// copy the handle and bump the count; the last handle's drop releases the
+// slot. The count cell itself is the runtime's process-lifetime atomic
+// (`cell_new`), which the corpus's leak budget exempts by design.
+// Reading: `rc_get` copies a Copy `T` out; an owned `T` reads through the
+// slot as a value the field rules govern (fields can never move out), so
+// owned payloads should stay Copy until the deref-view slice lands.
 
-use "./bridge.ae";
+use "allocator.ae";
 
 /// A unique heap slot. The box releases its pointee and slot at scope exit
 /// through the generated drop glue; `box_free`/`box_take` remain the explicit
@@ -19,6 +28,11 @@ use "./bridge.ae";
 pub struct Box[T] {
     ptr: *mut T,
     empty: bool,
+}
+
+pub struct Rc[T] {
+    refs: atomic,
+    slot: *mut T,
 }
 
 impl Box[T] {
@@ -87,4 +101,56 @@ pub fn box_free[T](b: Box[T]) {
         let _f = ae_std_free(slot.ptr as *mut i64);
         return;
     }
+}
+
+impl Rc[T] {
+    // The last reference drops the pointee in place, then frees the slot.
+    // `cell_add` returns the previous count, so `previous == 1` means this
+    // handle held the last ownership. Dropping in place is what makes an
+    // owned `T` (string/vector/struct) release its own fields exactly once.
+    fn drop(&mut self) {
+        unsafe {
+            let previous = cell_add(self.refs, -1);
+            if previous == 1 {
+                let _d = ptr_drop_in_place(self.slot);
+                let _f = ae_std_free(self.slot as *mut i64);
+            }
+        }
+    }
+}
+
+// Allocate the slot, move `val` into it, and start the count at one.
+pub fn rc_new[T](val: T) -> Rc[T] {
+    unsafe {
+        let refs = cell_new(1);
+        let raw = ae_std_alloc(c_size_of[T](), 1, 1) as *mut T;
+        var _w = ptr_write(raw, val);
+        return Rc[T] { refs: refs, slot: raw };
+    }
+}
+
+// Another handle to the same slot: the count goes up, nothing is copied.
+pub fn rc_clone[T](r: &Rc[T]) -> Rc[T] {
+    let _bump = cell_add(r.refs, 1);
+    return Rc[T] { refs: r.refs, slot: r.slot };
+}
+
+// Read the shared value. A Copy `T` copies; the slot itself is untouched.
+pub fn rc_get[T](r: &Rc[T]) -> T {
+    unsafe {
+        return r.slot.deref();
+    }
+}
+
+// The reference count, for tests and diagnostics.
+pub fn rc_count[T](r: &Rc[T]) -> i64 {
+    return cell_load(r.refs);
+}
+
+// The raw slot for an `unsafe` reader: `rc_slot(&r).deref()` reads the
+// shared value as a view (an owned payload reads without copying its
+// header, ADR-0245). The handle is a copy; the last drop keeps the release
+// duty.
+pub fn rc_slot[T](r: &Rc[T]) -> *mut T {
+    return r.slot;
 }

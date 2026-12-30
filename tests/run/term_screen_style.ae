@@ -1,4 +1,4 @@
-use "../../std/std/term.ae";
+use "../../std/os/term.ae";
 
 fn main() {
     var screen = term_screen_new(8, 3);

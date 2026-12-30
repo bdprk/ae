@@ -1,6 +1,6 @@
-use "std/std/agent.ae";
-use "std/std/tool.ae";
-use "std/std/fs.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/fs.ae";
 
 fn test_posix_shell() -> bool {
     match env("AE_SHELL") {

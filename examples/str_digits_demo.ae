@@ -1,4 +1,4 @@
-use "../std/std/str.ae";
+use "../std/alloc/string.ae";
 
 fn main() {
     assert(extract_digits("$1,234.56") == "123456");

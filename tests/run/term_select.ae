@@ -1,4 +1,4 @@
-use "../../std/std/term.ae";
+use "../../std/os/term.ae";
 
 fn esc() -> string {
     return to_string(27 as u32 as char);

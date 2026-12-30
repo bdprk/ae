@@ -1,4 +1,4 @@
-use "../std/std/color_rgb.ae";
+use "../std/os/term.ae";
 
 fn main() {
     let orange = rgb_new(255, 136, 0);

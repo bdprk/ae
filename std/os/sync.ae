@@ -1,0 +1,269 @@
+// std/os/sync.ae
+// Consolidated from: mutex.ae, chan.ae, once.ae, cancel.ae, arc.ae, bits.ae
+// Typed `Mutex[T]` facade over the OS mutex + guard primitives (B7/P2.6).
+//
+// One facade value carries the protected scalar in a process-lifetime
+// `shared[i64]` box plus the mutex handle. Both members are copy-semantics
+// handles, so copying a `Mutex[T]` shares the same value and lock. The i64
+// payload stores as-is, bool as 0/1, and f64 as its exact IEEE-754 bits
+// (bits.ae), matching the scalar payloads the runtime supports without a
+// per-type runtime mutex.
+// Generic channel spellings over the i64 channel primitive (B7). Boolean
+// channels encode 0/1 in the runtime and require no heap allocation; f64
+// channels carry the exact IEEE-754 bit pattern through the same runtime
+// (bits.ae), so 1.5 round-trips bit-for-bit.
+// A process-wide `Once` over the runtime's shared cell and OS mutex (B7/P2.6).
+// `Once` is one `shared[i64]` state word plus one mutex, both copy-semantics
+// handles, so copying a `Once` shares the same state and lock. `once_call`
+// takes the lock, runs the initializer only while the state is 0, then marks
+// the state. A function value is the non-capturing `fn()` form the language
+// supports; an initializer that needs an environment must close over it
+// explicitly in its own code.
+// Limitation: the state is a process-lifetime shared box (the runtime does
+// not free it), matching `shared`'s documented lifetime; the mutex is the OS
+// handle. This is safe because the guard is live for the whole check-run-set
+// sequence.
+// Cancellation tokens over the cell_* primitive family (ADR-0220, ADR-0224 R2.4).
+// This replaces the former `cancel_new` / `cancel_trigger` / `cancel_complete` /
+// `cancel_is_set` compiler builtins: the token is one shared atomic cell, so a
+// copied handle observes the same state everywhere.
+// State: 0 = active, 1 = cancelled, 2 = completed. The transitions match the
+// old builtin exactly: trigger and complete each succeed only from the active
+// state, and is_set reports only the cancelled state (1), never completed (2).
+// Copy-semantics shared boxes behind the `Arc` name (B7). The compiler
+// intrinsics remain the minimal runtime primitive; these are the std wrapper
+// functions user code calls.
+// Bit-preserving f64 transport for the generic sync surface (B7).
+// `Chan[f64]` and `Mutex[f64]` ride the i64 runtime families, so a float
+// payload crosses as its exact IEEE-754 bit pattern. The two runtime helpers
+// memcpy between the representations; a numeric cast would round and lose
+// NaN payloads. Programs that call these helpers need the compiled backend
+// (the interpreter reports the extern as unsupported).
+
+#[derive(Copy)]
+/// A typed mutex over a process-lifetime shared scalar box; copying the
+/// handle shares the value and the lock.
+#[stable]
+pub struct Mutex[T] {
+    value: shared[i64],
+    lock: mutex,
+}
+
+#[derive(Copy)]
+/// A process-wide one-time initializer: one shared state word plus an OS
+/// mutex. Copying the handle shares the state and the lock.
+#[stable]
+pub struct Once {
+    done: shared[i64],
+    lock: mutex,
+}
+
+#[derive(Copy)]
+pub enum CancelWait {
+    Ready,
+    TimedOut,
+    Cancelled,
+    Closed,
+}
+
+/// A mutex holding an i64.
+#[stable]
+pub fn mutex_i64_new(value: i64) -> Mutex[i64] {
+    return Mutex[i64] { value: shared_new(value), lock: mutex_new() };
+}
+
+/// A mutex holding a bool (stored as 0/1).
+#[stable]
+pub fn mutex_bool_new(value: bool) -> Mutex[bool] {
+    var raw = 0;
+    if value { raw = 1; }
+    return Mutex[bool] { value: shared_new(raw), lock: mutex_new() };
+}
+
+/// A mutex holding an f64 (stored as its exact IEEE-754 bits).
+#[stable]
+pub fn mutex_f64_new(value: f64) -> Mutex[f64] {
+    return Mutex[f64] { value: shared_new(f64_to_bits(value)), lock: mutex_new() };
+}
+
+/// Read the protected i64 under the lock.
+#[stable]
+pub fn mutex_i64_get(m: &Mutex[i64]) -> i64 {
+    let guard = mutex_lock(m.lock);
+    return shared_get(m.value);
+}
+
+/// Replace the protected i64 under the lock.
+#[stable]
+pub fn mutex_i64_set(m: &Mutex[i64], value: i64) -> () {
+    let guard = mutex_lock(m.lock);
+    shared_set(m.value, value);
+}
+
+/// Read the protected bool under the lock.
+#[stable]
+pub fn mutex_bool_get(m: &Mutex[bool]) -> bool {
+    let guard = mutex_lock(m.lock);
+    return shared_get(m.value) != 0;
+}
+
+/// Replace the protected bool under the lock.
+#[stable]
+pub fn mutex_bool_set(m: &Mutex[bool], value: bool) -> () {
+    var raw = 0;
+    if value { raw = 1; }
+    let guard = mutex_lock(m.lock);
+    shared_set(m.value, raw);
+}
+
+/// Read the protected f64 under the lock.
+#[stable]
+pub fn mutex_f64_get(m: &Mutex[f64]) -> f64 {
+    let guard = mutex_lock(m.lock);
+    return bits_to_f64(shared_get(m.value));
+}
+
+/// Replace the protected f64 under the lock.
+#[stable]
+pub fn mutex_f64_set(m: &Mutex[f64], value: f64) -> () {
+    let guard = mutex_lock(m.lock);
+    shared_set(m.value, f64_to_bits(value));
+}
+
+/// A bool channel with the given capacity (0 = rendezvous).
+#[stable]
+pub fn chan_bool_new(capacity: i64) -> Chan[bool] {
+    return chan_new(capacity);
+}
+
+/// Send one bool (encoded as 0/1); blocks when the channel is full.
+#[stable]
+pub fn chan_bool_send(channel: Chan[bool], value: bool) -> () {
+    var raw = 0;
+    if value { raw = 1; }
+    let _sent = chan_send(channel, raw);
+}
+
+/// Receive one bool; blocks while the channel is empty.
+#[stable]
+pub fn chan_bool_recv(channel: Chan[bool]) -> bool {
+    return chan_recv(channel) != 0;
+}
+
+/// An f64 channel with the given capacity (0 = rendezvous).
+#[stable]
+pub fn chan_f64_new(capacity: i64) -> Chan[f64] {
+    return chan_new(capacity);
+}
+
+/// Send one f64 as its exact IEEE-754 bits; blocks when the channel is full.
+#[stable]
+pub fn chan_f64_send(channel: Chan[f64], value: f64) -> () {
+    let _sent = chan_send(channel, f64_to_bits(value));
+}
+
+/// Receive one f64 from its exact IEEE-754 bits; blocks while the channel is
+/// empty.
+#[stable]
+pub fn chan_f64_recv(channel: Chan[f64]) -> f64 {
+    return bits_to_f64(chan_recv(channel));
+}
+
+/// A fresh `Once` whose initializer has not run.
+#[stable]
+pub fn once_new() -> Once {
+    return Once { done: shared_new(0), lock: mutex_new() };
+}
+
+/// Run `init` once; later calls do nothing. The initializer is the
+/// non-capturing `fn()` form.
+#[stable]
+pub fn once_call(once: &Once, init: fn()) {
+    let guard = mutex_lock(once.lock);
+    if shared_get(once.done) == 0 {
+        init();
+        shared_set(once.done, 1);
+    }
+}
+
+/// Whether the initializer has run.
+#[stable]
+pub fn once_is_done(once: &Once) -> bool {
+    return shared_get(once.done) != 0;
+}
+
+pub fn cancel_wait_name(state: CancelWait) -> string {
+    match state {
+        CancelWait::Ready => { return "ready"; }
+        CancelWait::TimedOut => { return "timed out"; }
+        CancelWait::Cancelled => { return "cancelled"; }
+        CancelWait::Closed => { return "closed"; }
+    }
+}
+
+pub fn cancel_new() -> atomic {
+    return cell_new(0);
+}
+
+pub fn cancel_trigger(c: atomic) -> bool {
+    return cell_cas(c, 0, 1);
+}
+
+pub fn cancel_complete(c: atomic) -> bool {
+    return cell_cas(c, 0, 2);
+}
+
+pub fn cancel_is_set(c: atomic) -> bool {
+    return cell_load(c) == 1;
+}
+
+/// A shared i64 box; copying the handle shares the value.
+#[stable]
+pub fn arc_new(value: i64) -> shared[i64] {
+    return shared_new(value);
+}
+
+/// A shared bool box; copying the handle shares the value.
+#[stable]
+pub fn arc_new_bool(value: bool) -> shared[bool] {
+    return shared_new(value);
+}
+
+/// A shared f64 box; copying the handle shares the value.
+#[stable]
+pub fn arc_new_f64(value: f64) -> shared[f64] {
+    return shared_new(value);
+}
+
+/// Read the shared i64.
+#[stable]
+pub fn arc_get_i64(value: shared[i64]) -> i64 {
+    return shared_get(value);
+}
+
+/// Read the shared bool.
+#[stable]
+pub fn arc_get_bool(value: shared[bool]) -> bool {
+    return shared_get(value);
+}
+
+/// Read the shared f64.
+#[stable]
+pub fn arc_get_f64(value: shared[f64]) -> f64 {
+    return shared_get(value);
+}
+
+pub extern "C" fn ae_f64_bits(value: f64) -> i64;
+pub extern "C" fn ae_bits_f64(bits: i64) -> f64;
+
+pub fn f64_to_bits(value: f64) -> i64 {
+    unsafe {
+        return ae_f64_bits(value);
+    }
+}
+
+pub fn bits_to_f64(bits: i64) -> f64 {
+    unsafe {
+        return ae_bits_f64(bits);
+    }
+}

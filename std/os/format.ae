@@ -1,0 +1,1181 @@
+// std/os/format.ae
+// Consolidated from: deflate.ae, gzip.ae, csv.ae, csv.ae, validate.ae, slug.ae
+// DEFLATE (RFC 1951), zlib (RFC 1950) and gzip (RFC 1952) decoders.
+//
+// The decoder follows the Huffman construction and bit-by-bit symbol walk of
+// Mark Adler's puff: canonical codes need no lookup table, and an explicitly
+// incomplete tree is an error at build time. Output is bounded by the caller's
+// `limit` so a small input cannot expand without end.
+// gzip encoding (RFC 1952) over fixed-Huffman DEFLATE blocks (RFC 1951).
+// A greedy LZ77 matcher (3-byte hash chains, 32 KiB window) emits length/
+// distance pairs where a match of at least three bytes exists and literals
+// otherwise; the block closes with the end-of-block symbol. The container,
+// checksum and trailer follow the RFC exactly.
+// RFC 4180-style comma-separated values.
+// `split_line` parses one record (quoted fields keep commas, a doubled quote
+// is one quote, empty fields are preserved); `join_line` writes one back and
+// quotes only the fields that need it. Neither touches the file system: a
+// caller reads with `read_file`/`lines` and writes with `write_file`.
+// Csv helpers consolidated from the csv_* micro-files (plan 5.1).
+// Pure input validation helpers for daily CLI, API, and config development.
+// Pure ASCII URL/filename slugifier for web routes, filenames, and CLI IDs.
+
+use "../alloc/bytes.ae";
+use "../core/utf8.ae";
+use "../core/str.ae";
+
+/// The decoded bytes plus the decoder's verdict.
+pub struct InflateOut {
+    data: Bytes,
+    ok: bool,
+    error: string,
+}
+
+struct BitState {
+    bit: i64,
+    total: i64,
+    failed: bool,
+}
+
+struct OutBuf {
+    data: Vec[i64],
+}
+
+struct Huffman {
+    counts: Vec[i64],
+    symbols: Vec[i64],
+    status: i64,
+}
+
+struct Step {
+    bit: i64,
+    code: i64,
+}
+
+struct Start {
+    bit: i64,
+    code: i64,
+}
+
+/// The encoded member plus the encoder's verdict.
+pub struct GzipOut {
+    data: Bytes,
+    ok: bool,
+    error: string,
+}
+
+struct BitWriter {
+    bytes: Vec[i64],
+    current: i64,
+    count: i64,
+}
+
+struct Match {
+    length: i64,
+    distance: i64,
+}
+
+fn bytes_of(value: &Bytes) -> Vec[u8] {
+    var out: Vec[u8] = vec[];
+    var i = 0;
+    let n = bytes_length(value);
+    while i < n {
+        push(out, bytes_byte_at(value, i) as u8);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn read_bits(data: &Vec[u8], state: &mut BitState, count: i64) -> i64 {
+    if state.failed { return 0; }
+    if count <= 0 { return 0; }
+    if state.bit + count > state.total {
+        state.failed = true;
+        return 0;
+    }
+    var value = 0;
+    var i = 0;
+    while i < count {
+        let at = state.bit + i;
+        let byte = data[at / 8] as i64;
+        if ((byte >> (at % 8)) & 1) == 1 {
+            value = value | (1 << i);
+        }
+        i = i + 1;
+    }
+    state.bit = state.bit + count;
+    return value;
+}
+
+fn emit(out: &mut OutBuf, byte: i64, limit: i64) -> bool {
+    if len(out.data) >= limit { return false; }
+    push(out.data, byte);
+    return true;
+}
+
+fn code_message(code: i64) -> string {
+    if code == 1 { return "truncated input"; }
+    if code == 2 { return "invalid deflate data"; }
+    if code == 3 { return "output limit exceeded"; }
+    if code == 4 { return "checksum mismatch"; }
+    if code == 5 { return "missing gzip or zlib header"; }
+    return "";
+}
+
+fn make_out(out: &OutBuf, code: i64) -> InflateOut {
+    let flat = bytes_from_i64_vec(&out.data);
+    return InflateOut { data: flat, ok: code == 0, error: code_message(code) };
+}
+
+fn empty_out(code: i64) -> InflateOut {
+    var empty: Vec[i64] = vec[];
+    let flat = bytes_from_i64_vec(&empty);
+    return InflateOut { data: flat, ok: false, error: code_message(code) };
+}
+
+// Canonical code construction: `counts[len]` is the number of codes of that
+// length, and `symbols` lists the symbols in code order so the decoder can
+// subtract its way to the match.
+fn huffman_build(lengths: &Vec[i64]) -> Huffman {
+    var counts: Vec[i64] = vec[];
+    var i = 0;
+    while i <= 15 {
+        push(counts, 0);
+        i = i + 1;
+    }
+    var s = 0;
+    while s < len(lengths) {
+        let span = lengths[s];
+        if span < 0 || span > 15 {
+            return Huffman { counts: counts, symbols: vec[], status: -1 };
+        }
+        counts[span] = counts[span] + 1;
+        s = s + 1;
+    }
+    var left = 1;
+    var level = 1;
+    while level <= 15 {
+        left = left * 2;
+        left = left - counts[level];
+        if left < 0 {
+            return Huffman { counts: counts, symbols: vec[], status: -1 };
+        }
+        level = level + 1;
+    }
+    var offs: Vec[i64] = vec[];
+    var zero = 0;
+    while zero <= 15 {
+        push(offs, 0);
+        zero = zero + 1;
+    }
+    var sum = 0;
+    var depth = 1;
+    while depth <= 15 {
+        offs[depth] = sum;
+        sum = sum + counts[depth];
+        depth = depth + 1;
+    }
+    var symbols: Vec[i64] = vec[];
+    var slot = 0;
+    while slot < sum {
+        push(symbols, 0);
+        slot = slot + 1;
+    }
+    var k = 0;
+    while k < len(lengths) {
+        let code_len = lengths[k];
+        if code_len != 0 {
+            let at = offs[code_len];
+            symbols[at] = k;
+            offs[code_len] = at + 1;
+        }
+        k = k + 1;
+    }
+    var status = 0;
+    if sum == 0 { status = 1; }
+    return Huffman { counts: counts, symbols: symbols, status: status };
+}
+
+fn huffman_decode(data: &Vec[u8], state: &mut BitState, table: &Huffman) -> i64 {
+    var code = 0;
+    var first = 0;
+    var index = 0;
+    var depth = 1;
+    while depth <= 15 {
+        let bit = read_bits(data, state, 1);
+        if state.failed { return -1; }
+        code = code | bit;
+        let count = table.counts[depth];
+        if code < first + count {
+            let at = index + (code - first);
+            if at < 0 || at >= len(table.symbols) { return -1; }
+            return table.symbols[at];
+        }
+        index = index + count;
+        first = first + count;
+        first = first * 2;
+        code = code * 2;
+        depth = depth + 1;
+    }
+    return -1;
+}
+
+fn fixed_lit_table() -> Huffman {
+    var lengths: Vec[i64] = vec[];
+    var i = 0;
+    while i < 288 {
+        var width = 8;
+        if i >= 144 && i <= 255 { width = 9; }
+        if i >= 256 && i <= 279 { width = 7; }
+        push(lengths, width);
+        i = i + 1;
+    }
+    return huffman_build(&lengths);
+}
+
+fn fixed_dist_table() -> Huffman {
+    var lengths: Vec[i64] = vec[];
+    var i = 0;
+    while i < 32 {
+        push(lengths, 5);
+        i = i + 1;
+    }
+    return huffman_build(&lengths);
+}
+
+fn length_base(symbol: i64) -> i64 {
+    if symbol == 257 { return 3; }
+    if symbol == 258 { return 4; }
+    if symbol == 259 { return 5; }
+    if symbol == 260 { return 6; }
+    if symbol == 261 { return 7; }
+    if symbol == 262 { return 8; }
+    if symbol == 263 { return 9; }
+    if symbol == 264 { return 10; }
+    if symbol == 265 { return 11; }
+    if symbol == 266 { return 13; }
+    if symbol == 267 { return 15; }
+    if symbol == 268 { return 17; }
+    if symbol == 269 { return 19; }
+    if symbol == 270 { return 23; }
+    if symbol == 271 { return 27; }
+    if symbol == 272 { return 31; }
+    if symbol == 273 { return 35; }
+    if symbol == 274 { return 43; }
+    if symbol == 275 { return 51; }
+    if symbol == 276 { return 59; }
+    if symbol == 277 { return 67; }
+    if symbol == 278 { return 83; }
+    if symbol == 279 { return 99; }
+    if symbol == 280 { return 115; }
+    if symbol == 281 { return 131; }
+    if symbol == 282 { return 163; }
+    if symbol == 283 { return 195; }
+    if symbol == 284 { return 227; }
+    return 258;
+}
+
+fn length_extra(symbol: i64) -> i64 {
+    if symbol <= 264 { return 0; }
+    if symbol <= 268 { return 1; }
+    if symbol <= 272 { return 2; }
+    if symbol <= 276 { return 3; }
+    if symbol <= 280 { return 4; }
+    if symbol <= 284 { return 5; }
+    return 0;
+}
+
+fn distance_base(symbol: i64) -> i64 {
+    if symbol < 4 { return symbol + 1; }
+    let index = symbol - 2;
+    let extra = index / 2;
+    var base = 1 << (extra + 1);
+    base = base + 1;
+    base = base + (index % 2) * (1 << extra);
+    return base;
+}
+
+fn distance_extra(symbol: i64) -> i64 {
+    if symbol < 4 { return 0; }
+    return (symbol - 2) / 2;
+}
+
+fn copy_match(out: &mut OutBuf, length: i64, distance: i64, limit: i64) -> bool {
+    if distance <= 0 { return false; }
+    if distance > len(out.data) { return false; }
+    var i = 0;
+    while i < length {
+        let at = len(out.data) - distance;
+        let byte = out.data[at];
+        if !emit(out, byte, limit) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn decode_huffman_block(data: &Vec[u8], state: &mut BitState, lit: &Huffman, dist: &Huffman, dist_empty: bool, limit: i64, out: &mut OutBuf) -> i64 {
+    while true {
+        let symbol = huffman_decode(data, state, lit);
+        if symbol < 0 { return 2; }
+        if symbol < 256 {
+            if !emit(out, symbol, limit) { return 3; }
+        } else if symbol == 256 {
+            return 0;
+        } else {
+            if symbol > 285 { return 2; }
+            let extra = length_extra(symbol);
+            let base = length_base(symbol);
+            let length = base + read_bits(data, state, extra);
+            if state.failed { return 1; }
+            if dist_empty { return 2; }
+            let dsym = huffman_decode(data, state, dist);
+            if dsym < 0 { return 2; }
+            if dsym > 29 { return 2; }
+            let dextra = distance_extra(dsym);
+            let dbase = distance_base(dsym);
+            let distance = dbase + read_bits(data, state, dextra);
+            if state.failed { return 1; }
+            if !copy_match(out, length, distance, limit) { return 2; }
+        }
+        if state.failed { return 1; }
+    }
+    return 2;
+}
+
+fn block_stored(data: &Vec[u8], start: i64, limit: i64, out: &mut OutBuf) -> Step {
+    var state = BitState { bit: start, total: len(data) * 8, failed: false };
+    state.bit = ((state.bit + 7) / 8) * 8;
+    let length = read_bits(data, &mut state, 16);
+    let inverse = read_bits(data, &mut state, 16);
+    if state.failed { return Step { bit: state.bit, code: 1 }; }
+    if (length ^ 65535) != inverse { return Step { bit: state.bit, code: 2 }; }
+    var i = 0;
+    while i < length {
+        let byte = read_bits(data, &mut state, 8);
+        if state.failed { return Step { bit: state.bit, code: 1 }; }
+        if !emit(out, byte, limit) { return Step { bit: state.bit, code: 3 }; }
+        i = i + 1;
+    }
+    return Step { bit: state.bit, code: 0 };
+}
+
+fn block_fixed(data: &Vec[u8], start: i64, limit: i64, out: &mut OutBuf) -> Step {
+    var state = BitState { bit: start, total: len(data) * 8, failed: false };
+    let lit = fixed_lit_table();
+    let dist = fixed_dist_table();
+    let code = decode_huffman_block(data, &mut state, &lit, &dist, false, limit, out);
+    return Step { bit: state.bit, code: code };
+}
+
+fn block_dynamic(data: &Vec[u8], start: i64, limit: i64, out: &mut OutBuf) -> Step {
+    var state = BitState { bit: start, total: len(data) * 8, failed: false };
+    let hlit = read_bits(data, &mut state, 5) + 257;
+    let hdist = read_bits(data, &mut state, 5) + 1;
+    let hclen = read_bits(data, &mut state, 4) + 4;
+    if state.failed { return Step { bit: state.bit, code: 1 }; }
+    let order = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+    var clens: Vec[i64] = vec[];
+    var zero = 0;
+    while zero < 19 {
+        push(clens, 0);
+        zero = zero + 1;
+    }
+    var i = 0;
+    while i < hclen {
+        let slot = order[i];
+        clens[slot] = read_bits(data, &mut state, 3);
+        i = i + 1;
+    }
+    if state.failed { return Step { bit: state.bit, code: 1 }; }
+    let code_table = huffman_build(&clens);
+    if code_table.status != 0 { return Step { bit: state.bit, code: 2 }; }
+    let want = hlit + hdist;
+    var lengths: Vec[i64] = vec[];
+    while len(lengths) < want {
+        let symbol = huffman_decode(data, &mut state, &code_table);
+        if symbol < 0 { return Step { bit: state.bit, code: 2 }; }
+        if symbol < 16 {
+            push(lengths, symbol);
+        } else if symbol == 16 {
+            if len(lengths) == 0 { return Step { bit: state.bit, code: 2 }; }
+            let last = lengths[len(lengths) - 1];
+            let run = read_bits(data, &mut state, 2) + 3;
+            if state.failed { return Step { bit: state.bit, code: 1 }; }
+            var r = 0;
+            while r < run && len(lengths) < want {
+                push(lengths, last);
+                r = r + 1;
+            }
+        } else if symbol == 17 {
+            let run = read_bits(data, &mut state, 3) + 3;
+            if state.failed { return Step { bit: state.bit, code: 1 }; }
+            var r = 0;
+            while r < run && len(lengths) < want {
+                push(lengths, 0);
+                r = r + 1;
+            }
+        } else {
+            let run = read_bits(data, &mut state, 7) + 11;
+            if state.failed { return Step { bit: state.bit, code: 1 }; }
+            var r = 0;
+            while r < run && len(lengths) < want {
+                push(lengths, 0);
+                r = r + 1;
+            }
+        }
+    }
+    var lit_lengths: Vec[i64] = vec[];
+    var d = 0;
+    while d < hlit {
+        push(lit_lengths, lengths[d]);
+        d = d + 1;
+    }
+    var dist_lengths: Vec[i64] = vec[];
+    while d < hlit + hdist {
+        push(dist_lengths, lengths[d]);
+        d = d + 1;
+    }
+    let lit = huffman_build(&lit_lengths);
+    if lit.status != 0 { return Step { bit: state.bit, code: 2 }; }
+    let dist = huffman_build(&dist_lengths);
+    if dist.status < 0 { return Step { bit: state.bit, code: 2 }; }
+    let empty = dist.status == 1;
+    let code = decode_huffman_block(data, &mut state, &lit, &dist, empty, limit, out);
+    return Step { bit: state.bit, code: code };
+}
+
+fn inflate_blocks(data: &Vec[u8], start_bit: i64, limit: i64, out: &mut OutBuf) -> Step {
+    var bit = start_bit;
+    while true {
+        var header = BitState { bit: bit, total: len(data) * 8, failed: false };
+        let last = read_bits(data, &mut header, 1);
+        let kind = read_bits(data, &mut header, 2);
+        if header.failed { return Step { bit: header.bit, code: 1 }; }
+        let start = header.bit;
+        var step = Step { bit: start, code: 2 };
+        if kind == 0 {
+            step = block_stored(data, start, limit, out);
+        } else if kind == 1 {
+            step = block_fixed(data, start, limit, out);
+        } else if kind == 2 {
+            step = block_dynamic(data, start, limit, out);
+        }
+        if step.code != 0 { return step; }
+        bit = step.bit;
+        if last == 1 { break; }
+    }
+    return Step { bit: bit, code: 0 };
+}
+
+fn crc32_of(data: &Vec[i64], count: i64) -> i64 {
+    var crc = 4294967295;
+    var i = 0;
+    while i < count {
+        crc = crc ^ data[i];
+        var bit = 0;
+        while bit < 8 {
+            if (crc & 1) == 1 {
+                crc = (crc >> 1) ^ 3988292384;
+            } else {
+                crc = crc >> 1;
+            }
+            bit = bit + 1;
+        }
+        i = i + 1;
+    }
+    return crc ^ 4294967295;
+}
+
+fn adler32_of(data: &Vec[i64], count: i64) -> i64 {
+    var low = 1;
+    var high = 0;
+    var i = 0;
+    while i < count {
+        low = (low + data[i]) % 65521;
+        high = (high + low) % 65521;
+        i = i + 1;
+    }
+    return high * 65536 + low;
+}
+
+fn big_endian_at(data: &Vec[u8], at: i64) -> i64 {
+    let a = data[at] as i64;
+    let b = data[at + 1] as i64;
+    let c = data[at + 2] as i64;
+    let d = data[at + 3] as i64;
+    return (a << 24) | (b << 16) | (c << 8) | d;
+}
+
+// RFC 1952 stores the gzip trailer little-endian, unlike zlib's Adler-32.
+fn little_endian_at(data: &Vec[u8], at: i64) -> i64 {
+    let a = data[at] as i64;
+    let b = data[at + 1] as i64;
+    let c = data[at + 2] as i64;
+    let d = data[at + 3] as i64;
+    return a | (b << 8) | (c << 16) | (d << 24);
+}
+
+/// Inflate a raw DEFLATE stream. `limit` bounds the decoded length.
+pub fn inflate_raw(value: &Bytes, limit: i64) -> InflateOut {
+    let data = bytes_of(value);
+    var out = OutBuf { data: vec[] };
+    let step = inflate_blocks(&data, 0, limit, &mut out);
+    return make_out(&out, step.code);
+}
+
+/// Inflate a zlib stream (RFC 1950), verifying the Adler-32 trailer.
+pub fn inflate_zlib(value: &Bytes, limit: i64) -> InflateOut {
+    let data = bytes_of(value);
+    if len(data) < 6 { return empty_out(1); }
+    let cmf = data[0] as i64;
+    let flg = data[1] as i64;
+    if (cmf & 15) != 8 || ((cmf * 256 + flg) % 31) != 0 {
+        return empty_out(5);
+    }
+    if (flg & 32) == 32 {
+        return empty_out(2);
+    }
+    var out = OutBuf { data: vec[] };
+    let step = inflate_blocks(&data, 16, limit, &mut out);
+    if step.code != 0 { return make_out(&out, step.code); }
+    let ended = (step.bit + 7) / 8;
+    if ended + 4 > len(data) { return make_out(&out, 1); }
+    let expected = big_endian_at(&data, ended);
+    let actual = adler32_of(&out.data, len(out.data));
+    if expected != actual { return make_out(&out, 4); }
+    return make_out(&out, 0);
+}
+
+/// Inflate a gzip member (RFC 1952), verifying the CRC-32 and length trailer.
+pub fn inflate_gzip(value: &Bytes, limit: i64) -> InflateOut {
+    let data = bytes_of(value);
+    if len(data) < 18 { return empty_out(1); }
+    if (data[0] as i64) != 31 || (data[1] as i64) != 139 || (data[2] as i64) != 8 {
+        return empty_out(5);
+    }
+    let flags = data[3] as i64;
+    var at = 10;
+    if (flags & 4) == 4 {
+        if at + 2 > len(data) { return empty_out(1); }
+        let extra = (data[at] as i64) | ((data[at + 1] as i64) << 8);
+        at = at + 2 + extra;
+    }
+    if at > len(data) { return empty_out(1); }
+    if (flags & 8) == 8 {
+        var done = false;
+        while at < len(data) && !done {
+            if (data[at] as i64) == 0 { done = true; }
+            at = at + 1;
+        }
+        if !done { return empty_out(1); }
+    }
+    if (flags & 16) == 16 {
+        var done = false;
+        while at < len(data) && !done {
+            if (data[at] as i64) == 0 { done = true; }
+            at = at + 1;
+        }
+        if !done { return empty_out(1); }
+    }
+    if (flags & 2) == 2 { at = at + 2; }
+    if at > len(data) { return empty_out(1); }
+    var out = OutBuf { data: vec[] };
+    let step = inflate_blocks(&data, at * 8, limit, &mut out);
+    if step.code != 0 { return make_out(&out, step.code); }
+    let ended = (step.bit + 7) / 8;
+    if ended + 8 > len(data) { return make_out(&out, 1); }
+    let expected_crc = little_endian_at(&data, ended);
+    let actual_crc = crc32_of(&out.data, len(out.data));
+    if expected_crc != actual_crc { return make_out(&out, 4); }
+    let expected_size = little_endian_at(&data, ended + 4);
+    if expected_size != (len(out.data) % 4294967296) { return make_out(&out, 4); }
+    return make_out(&out, 0);
+}
+
+fn put_bit(writer: &mut BitWriter, bit: i64) -> () {
+    if bit != 0 {
+        writer.current = writer.current | (1 << writer.count);
+    }
+    writer.count = writer.count + 1;
+    if writer.count == 8 {
+        push(writer.bytes, writer.current);
+        writer.current = 0;
+        writer.count = 0;
+    }
+}
+
+// A Huffman code is written most-significant bit first, unlike the
+// little-endian integers around it.
+fn put_code(writer: &mut BitWriter, code: i64, width: i64) -> () {
+    var i = width - 1;
+    while i >= 0 {
+        put_bit(writer, (code >> i) & 1);
+        i = i - 1;
+    }
+}
+
+fn put_bits_low(writer: &mut BitWriter, value: i64, width: i64) -> () {
+    var i = 0;
+    while i < width {
+        put_bit(writer, (value >> i) & 1);
+        i = i + 1;
+    }
+}
+
+fn flush_bits(writer: &mut BitWriter) -> () {
+    if writer.count > 0 {
+        push(writer.bytes, writer.current);
+        writer.current = 0;
+        writer.count = 0;
+    }
+}
+
+// The fixed literal/length code tables (RFC 1951 3.2.6).
+fn put_fixed_symbol(writer: &mut BitWriter, symbol: i64) -> () {
+    if symbol <= 143 {
+        put_code(writer, 48 + symbol, 8);
+    } else if symbol <= 255 {
+        put_code(writer, 400 + (symbol - 144), 9);
+    } else if symbol <= 279 {
+        put_code(writer, symbol - 256, 7);
+    } else {
+        put_code(writer, 192 + (symbol - 280), 8);
+    }
+}
+
+fn put_end_of_block(writer: &mut BitWriter) -> () {
+    put_fixed_symbol(writer, 256);
+}
+
+fn gzip_length_base(symbol: i64) -> i64 {
+    if symbol == 285 { return 258; }
+    if symbol <= 264 { return symbol - 254; }
+    if symbol <= 268 { return 11 + (symbol - 265) * 2; }
+    if symbol <= 272 { return 19 + (symbol - 269) * 4; }
+    if symbol <= 276 { return 35 + (symbol - 273) * 8; }
+    if symbol <= 280 { return 67 + (symbol - 277) * 16; }
+    return 131 + (symbol - 281) * 32;
+}
+
+fn length_extra_bits(symbol: i64) -> i64 {
+    if symbol <= 264 { return 0; }
+    if symbol <= 268 { return 1; }
+    if symbol <= 272 { return 2; }
+    if symbol <= 276 { return 3; }
+    if symbol <= 280 { return 4; }
+    if symbol <= 284 { return 5; }
+    return 0;
+}
+
+fn gzip_distance_base(symbol: i64) -> i64 {
+    if symbol < 4 { return symbol + 1; }
+    let index = symbol - 2;
+    let extra = index / 2;
+    return (1 << (extra + 1)) + 1 + (index % 2) * (1 << extra);
+}
+
+fn distance_extra_bits(symbol: i64) -> i64 {
+    if symbol < 4 { return 0; }
+    return (symbol - 2) / 2;
+}
+
+// Both symbol ranges are contiguous and their bases increase, so the highest
+// symbol whose base is not above the value is the encoding.
+fn emit_match(writer: &mut BitWriter, length: i64, distance: i64) -> () {
+    var symbol = 285;
+    while symbol > 257 && length < gzip_length_base(symbol) {
+        symbol = symbol - 1;
+    }
+    put_fixed_symbol(writer, symbol);
+    let extra = length_extra_bits(symbol);
+    if extra > 0 {
+        put_bits_low(writer, length - gzip_length_base(symbol), extra);
+    }
+    var dsymbol = 29;
+    while dsymbol > 0 && distance < gzip_distance_base(dsymbol) {
+        dsymbol = dsymbol - 1;
+    }
+    put_code(writer, dsymbol, 5);
+    let dextra = distance_extra_bits(dsymbol);
+    if dextra > 0 {
+        put_bits_low(writer, distance - gzip_distance_base(dsymbol), dextra);
+    }
+}
+
+fn hash3(a: i64, b: i64, c: i64) -> i64 {
+    return (((a * 31) + b) * 31 + c) & 65535;
+}
+
+fn gzip_find_match(raw: &Vec[i64], at: i64, head: &Vec[i64], prev: &Vec[i64], total: i64) -> Match {
+    var best_len = 0;
+    var best_dist = 0;
+    if at + 2 >= total {
+        return Match { length: 0, distance: 0 };
+    }
+    var max_len = total - at;
+    if max_len > 258 { max_len = 258; }
+    let key = hash3(raw[at], raw[at + 1], raw[at + 2]);
+    var candidate = head[key];
+    var chain = 0;
+    while candidate >= 0 && chain < 64 {
+        let distance = at - candidate;
+        if distance > 0 && distance <= 32768 {
+            var l = 0;
+            while l < max_len && raw[candidate + l] == raw[at + l] {
+                l = l + 1;
+            }
+            if l > best_len {
+                best_len = l;
+                best_dist = distance;
+            }
+            if l >= max_len { break; }
+        }
+        candidate = prev[candidate & 32767];
+        chain = chain + 1;
+    }
+    if best_len < 3 {
+        return Match { length: 0, distance: 0 };
+    }
+    return Match { length: best_len, distance: best_dist };
+}
+
+fn crc32_of_bytes(raw: &Vec[i64], count: i64) -> i64 {
+    var crc = 4294967295;
+    var i = 0;
+    while i < count {
+        crc = crc ^ raw[i];
+        var bit = 0;
+        while bit < 8 {
+            if (crc & 1) == 1 {
+                crc = (crc >> 1) ^ 3988292384;
+            } else {
+                crc = crc >> 1;
+            }
+            bit = bit + 1;
+        }
+        i = i + 1;
+    }
+    return crc ^ 4294967295;
+}
+
+/// Encode `value` as a gzip member.
+#[stable]
+pub fn gzip_encode_bytes(value: &Bytes) -> GzipOut {
+    var raw: Vec[i64] = vec[];
+    var i = 0;
+    let total = bytes_length(value);
+    while i < total {
+        push(raw, bytes_byte_at(value, i));
+        i = i + 1;
+    }
+    return encode_raw(raw);
+}
+
+/// Encode `text` as a gzip member.
+#[stable]
+pub fn gzip_encode(text: &string) -> GzipOut {
+    let raw = bytes(text);
+    return encode_raw(raw);
+}
+
+fn encode_raw(raw: Vec[i64]) -> GzipOut {
+    var out: Vec[i64] = vec[];
+    push(out, 31);
+    push(out, 139);
+    push(out, 8);
+    push(out, 0);
+    push(out, 0);
+    push(out, 0);
+    push(out, 0);
+    push(out, 0);
+    push(out, 0);
+    push(out, 255);
+    var writer = BitWriter { bytes: vec[], current: 0, count: 0 };
+    put_bit(&mut writer, 1);
+    put_bits_low(&mut writer, 1, 2);
+    let total = len(raw);
+    var head: Vec[i64] = vec[];
+    var i = 0;
+    while i < 65536 {
+        push(head, -1);
+        i = i + 1;
+    }
+    var prev: Vec[i64] = vec[];
+    i = 0;
+    while i < 32768 {
+        push(prev, -1);
+        i = i + 1;
+    }
+    var at = 0;
+    while at < total {
+        var length = 0;
+        var distance = 0;
+        if at + 2 < total {
+            let found = gzip_find_match(&raw, at, &head, &prev, total);
+            length = found.length;
+            distance = found.distance;
+        }
+        if length >= 3 {
+            emit_match(&mut writer, length, distance);
+            var k = 0;
+            while k < length {
+                if at + k + 2 < total {
+                    let key = hash3(raw[at + k], raw[at + k + 1], raw[at + k + 2]);
+                    prev[(at + k) & 32767] = head[key];
+                    head[key] = at + k;
+                }
+                k = k + 1;
+            }
+            at = at + length;
+        } else {
+            put_fixed_symbol(&mut writer, raw[at]);
+            if at + 2 < total {
+                let key = hash3(raw[at], raw[at + 1], raw[at + 2]);
+                prev[at & 32767] = head[key];
+                head[key] = at;
+            }
+            at = at + 1;
+        }
+    }
+    put_end_of_block(&mut writer);
+    flush_bits(&mut writer);
+    var b = 0;
+    while b < len(writer.bytes) {
+        push(out, writer.bytes[b]);
+        b = b + 1;
+    }
+    let crc = crc32_of_bytes(&raw, total);
+    push(out, crc & 255);
+    push(out, (crc >> 8) & 255);
+    push(out, (crc >> 16) & 255);
+    push(out, (crc >> 24) & 255);
+    let isize_value = total % 4294967296;
+    push(out, isize_value & 255);
+    push(out, (isize_value >> 8) & 255);
+    push(out, (isize_value >> 16) & 255);
+    push(out, (isize_value >> 24) & 255);
+    return GzipOut { data: bytes_from_i64_vec(&out), ok: true, error: "" };
+}
+
+// Split one CSV record into fields.
+pub fn split_line(line: &string) -> vec[string] {
+    let raw = bytes(line);
+    var out = strvec_new();
+    var field = "";
+    var i = 0;
+    var quoted = false;
+    while i < len(raw) {
+        let b = raw[i];
+        if quoted {
+            if b == 34 {
+                if i + 1 < len(raw) && raw[i + 1] == 34 {
+                    field += "\"";
+                    i += 2;
+                } else {
+                    quoted = false;
+                    i += 1;
+                }
+            } else {
+                let end = utf8_next_boundary(&raw, i);
+                field += slice(line, i, end);
+                i = end;
+            }
+        } else if b == 34 {
+            quoted = true;
+            i += 1;
+        } else if b == 44 {
+            push(out, field);
+            field = "";
+            i += 1;
+        } else {
+            let end = utf8_next_boundary(&raw, i);
+            field += slice(line, i, end);
+            i = end;
+        }
+    }
+    push(out, field);
+    return out;
+}
+
+fn needs_quotes(field: &string) -> bool {
+    return contains(field, ",") || contains(field, "\"") || contains(field, "\n") || contains(field, "\r");
+}
+
+fn double_quotes(field: &string) -> string {
+    let raw = bytes(field);
+    var out = "";
+    var i = 0;
+    while i < len(raw) {
+        if raw[i] == 34 {
+            out += "\"\"";
+            i += 1;
+        } else {
+            let end = utf8_next_boundary(&raw, i);
+            out += slice(field, i, end);
+            i = end;
+        }
+    }
+    return out;
+}
+
+// Render one field, quoting it when it holds a comma, quote or newline.
+pub fn format_field(field: &string) -> string {
+    if needs_quotes(field) { return "\"" + double_quotes(field) + "\""; }
+    return slice(field, 0, len(field));
+}
+
+// Join fields into one record (no trailing newline).
+pub fn join_line(fields: &vec[string]) -> string {
+    var out = "";
+    var i = 0;
+    while i < len(fields) {
+        if i > 0 { out += ","; }
+        let piece = format_field(fields[i]);
+        out += piece;
+        i += 1;
+    }
+    return out;
+}
+
+// Parse a whole document. A record ends at an unquoted `\n`, `\r\n` or
+// `\r`; a quoted field may contain those bytes, so a multi-line cell stays
+// one field. Empty fields and empty records are preserved; an empty document
+// yields no records.
+pub fn csv_parse(text: &string) -> vec[vec[string]] {
+    let raw = bytes(text);
+    var rows: vec[vec[string]] = vec[];
+    var row: vec[string] = vec[];
+    var field = "";
+    var quoted = false;
+    var started = false;
+    var at = 0;
+    while at < len(raw) {
+        let b = raw[at];
+        if quoted {
+            if b == 34 {
+                if at + 1 < len(raw) && raw[at + 1] == 34 {
+                    field += "\"";
+                    at += 2;
+                } else {
+                    quoted = false;
+                    at += 1;
+                }
+            } else {
+                let end = utf8_next_boundary(&raw, at);
+                field += slice(text, at, end);
+                at = end;
+                started = true;
+            }
+        } else if b == 34 {
+            quoted = true;
+            started = true;
+            at += 1;
+        } else if b == 44 {
+            push(row, field);
+            field = "";
+            started = true;
+            at += 1;
+        } else if b == 10 || b == 13 {
+            push(row, field);
+            field = "";
+            push(rows, row);
+            row = Vec[];
+            started = false;
+            if b == 13 && at + 1 < len(raw) && raw[at + 1] == 10 { at += 2; } else { at += 1; }
+        } else {
+            let end = utf8_next_boundary(&raw, at);
+            field += slice(text, at, end);
+            at = end;
+            started = true;
+        }
+    }
+    // A document that ended at a line break has no extra record; any other
+    // final field, including an empty quoted one, is committed here.
+    if started || len(field) > 0 || len(row) > 0 {
+        push(row, field);
+        push(rows, row);
+    }
+    return rows;
+}
+
+// Split a whole document into records; the quoted-field rule is owned by
+// `csv_parse` so a line break inside quotes cannot split a record.
+pub fn split_records(text: &string) -> vec[vec[string]] {
+    return csv_parse(text);
+}
+
+// Render records back to CSV text. Fields are quoted by `join_line`; every
+// record, including the last, is followed by `record_sep` (use "\n" or
+// "\r\n"). `csv_parse(format_records(rows, sep))` returns the same records.
+pub fn format_records(rows: &Vec[Vec[string]], record_sep: &string) -> string {
+    var out = "";
+    for row in rows {
+        out += join_line(row);
+        out += to_string(record_sep);
+    }
+    return out;
+}
+
+// Pure RFC 4180 CSV field escaping and row serialization.
+
+/// Escape a single CSV field, quoting and doubling `"` when it contains
+/// `,`, `"`, `\n`, or `\r`.
+#[stable]
+pub fn csv_escape_field(field: &string) -> string {
+    var needs_quote = false;
+    match find(field, ",") { IntResult::Ok(_) => { needs_quote = true; } IntResult::Err(_) => {} }
+    match find(field, "\"") { IntResult::Ok(_) => { needs_quote = true; } IntResult::Err(_) => {} }
+    match find(field, "\n") { IntResult::Ok(_) => { needs_quote = true; } IntResult::Err(_) => {} }
+    match find(field, "\r") { IntResult::Ok(_) => { needs_quote = true; } IntResult::Err(_) => {} }
+    if !needs_quote {
+        return to_string(field);
+    }
+    var out = "\"";
+    out += replace_all(field, "\"", "\"\"");
+    out += "\"";
+    return out;
+}
+
+/// Format a vector of fields as one RFC 4180 CSV row.
+#[stable]
+pub fn csv_format_row(fields: &vec[string]) -> string {
+    var out = "";
+    let n = len(fields);
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += ","; }
+        out += csv_escape_field(fields[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+// Pure CSV table helpers over nested string vectors (`csv_rows`, `csv_column`, `csv_header_index`).
+
+/// Parse a whole CSV document into rows of fields.
+#[stable]
+pub fn csv_rows(text: &string) -> Vec[Vec[string]] {
+    return split_records(text);
+}
+
+/// Values of column `index` from each row that has that column.
+#[stable]
+pub fn csv_column(rows: &Vec[Vec[string]], index: i64) -> Vec[string] {
+    var out: Vec[string] = Vec[];
+    var i: i64 = 0;
+    while i < len(rows) {
+        if index >= 0 && index < len(rows[i]) {
+            push(out, to_string(rows[i][index]));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Index of the header named `name` in the first row, or `-1` when absent.
+#[stable]
+pub fn csv_header_index(rows: &Vec[Vec[string]], name: &string) -> i64 {
+    if len(rows) == 0 {
+        return -1;
+    }
+    var i: i64 = 0;
+    while i < len(rows[0]) {
+        if rows[0][i] == name {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/// Return `true` if `s` is non-empty and consists solely of ASCII digits `0..9`.
+#[stable]
+pub fn is_digits_only(s: &string) -> bool {
+    let raw = bytes(s);
+    let n = len(raw);
+    if n == 0 { return false; }
+    var i: i64 = 0;
+    while i < n {
+        let b = raw[i];
+        if b < 48 || b > 57 { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Return `true` if `s` is a valid ASCII identifier (`[A-Za-z_][A-Za-z0-9_]*`).
+#[stable]
+pub fn is_ascii_ident(s: &string) -> bool {
+    let raw = bytes(s);
+    let n = len(raw);
+    if n == 0 { return false; }
+    let first = raw[0];
+    let ok_first = (first >= 65 && first <= 90) || (first >= 97 && first <= 122) || first == 95;
+    if !ok_first { return false; }
+    var i: i64 = 1;
+    while i < n {
+        let b = raw[i];
+        let ok = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95;
+        if !ok { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Return `true` if `s` is a valid IPv4 address (`a.b.c.d`, each `0..255`).
+#[stable]
+pub fn is_ipv4(s: &string) -> bool {
+    let parts = split(s, ".");
+    if len(parts) != 4 { return false; }
+    var i: i64 = 0;
+    while i < 4 {
+        let p = parts[i];
+        if !is_digits_only(p) { return false; }
+        match parse_int(p) {
+            IntResult::Ok(v) => {
+                if v < 0 || v > 255 { return false; }
+            }
+            IntResult::Err(_) => { return false; }
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn is_ascii_alnum(b: i64) -> bool {
+    return (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
+}
+
+fn lower_ascii_char(s: &string, idx: i64, b: i64) -> string {
+    if b >= 65 && b <= 90 {
+        let lower = "abcdefghijklmnopqrstuvwxyz";
+        return to_string(slice(lower, b - 65, b - 64));
+    }
+    return to_string(slice(s, idx, idx + 1));
+}
+
+/// Convert `text` into a lowercase hyphen-separated slug (`"Hello, AE 2026!"` -> `"hello-ae-2026"`).
+#[stable]
+pub fn slugify(text: &string) -> string {
+    let raw = bytes(text);
+    let n = len(raw);
+    var out = "";
+    var prev_dash = true;
+    var i: i64 = 0;
+    while i < n {
+        let b = raw[i];
+        if is_ascii_alnum(b) {
+            out += lower_ascii_char(text, i, b);
+            prev_dash = false;
+        } else if !prev_dash {
+            out += "-";
+            prev_dash = true;
+        }
+        i = i + 1;
+    }
+    let m = len(out);
+    if m > 0 && ends_with(out, "-") {
+        return to_string(slice(out, 0, m - 1));
+    }
+    return out;
+}

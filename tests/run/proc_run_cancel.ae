@@ -1,5 +1,5 @@
-use "std/std/proc.ae";
-use "std/std/sync/cancel.ae";
+use "../../std/os/proc.ae";
+use "../../std/os/sync.ae";
 
 fn is_windows() -> bool {
     match env("OS") {

@@ -1,7 +1,7 @@
 use "../../std/core/hash.ae";
-use "../../std/core/text.ae";
-use "../../std/core/arena.ae";
-use "../../std/core/simd_compare.ae";
+use "../../std/core/str.ae";
+use "../../std/core/mem.ae";
+use "../../std/core/mem.ae";
 
 fn main() {
     let s = murmur3_scramble_u32(12345);

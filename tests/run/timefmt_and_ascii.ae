@@ -1,10 +1,10 @@
 // tests/run/timefmt_and_ascii.ae
 // Acceptance fixture for std/core/{timefmt,ascii,ascii_case,ascii_table}.
 
-use "../../std/core/timefmt.ae";
-use "../../std/core/text.ae";
-use "../../std/core/text.ae";
-use "../../std/core/text.ae";
+use "../../std/core/fmt.ae";
+use "../../std/core/str.ae";
+use "../../std/core/str.ae";
+use "../../std/core/str.ae";
 
 fn main() {
     // 1. timefmt: epoch, leap day, negative timestamps, and durations

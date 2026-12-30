@@ -1,4 +1,4 @@
-use "std/std/pad_display.ae";
+use "../../std/os/term.ae";
 
 fn main() {
     print(pad_right_display("中文", 6) + "|");

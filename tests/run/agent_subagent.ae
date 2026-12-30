@@ -1,5 +1,5 @@
-use "std/std/agent.ae";
-use "std/core/json_value.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/json.ae";
 
 fn main() {
     let task = subagent_task_new("sub-1", "researcher", "Find all O(N^2) loops", 8);

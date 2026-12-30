@@ -1,4 +1,4 @@
-use "../std/std/slug.ae";
+use "../std/os/format.ae";
 
 fn main() {
     assert(slugify("Hello, World! 2026") == "hello-world-2026");

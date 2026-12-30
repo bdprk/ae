@@ -1,6 +1,6 @@
-use "std/std/term.ae";
-use "std/std/fs.ae";
-use "std/core/json_value.ae";
+use "../../std/os/term.ae";
+use "../../std/os/fs.ae";
+use "../../std/os/json.ae";
 
 fn esc_char() -> string {
     return to_string(27 as u32 as char);

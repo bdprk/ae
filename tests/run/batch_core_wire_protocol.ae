@@ -1,7 +1,7 @@
-use "../../std/core/crc.ae";
-use "../../std/core/varint_zigzag.ae";
+use "../../std/core/hash.ae";
 use "../../std/core/bits.ae";
-use "../../std/core/chunk_wire.ae";
+use "../../std/core/bits.ae";
+use "../../std/core/iter.ae";
 
 fn main() {
     let crc0 = 0;

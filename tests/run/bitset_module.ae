@@ -17,43 +17,43 @@ fn main() {
 
     var bs = bitset_new(10);
     print("init_len=" + to_string(bitset_len(&bs)));
-    bitset_set(&mut bs, -1);
-    bitset_clear(&mut bs, -1);
-    bitset_clear(&mut bs, 50);
+    bitset_insert(&mut bs, -1);
+    bitset_erase(&mut bs, -1);
+    bitset_erase(&mut bs, 50);
     print("neg_test=" + bool_str(bitset_test(&bs, -1)));
     print("oob_test=" + bool_str(bitset_test(&bs, 50)));
 
-    bitset_set(&mut bs, 0);
-    bitset_set(&mut bs, 5);
-    bitset_set(&mut bs, 9);
+    bitset_insert(&mut bs, 0);
+    bitset_insert(&mut bs, 5);
+    bitset_insert(&mut bs, 9);
     print("small_ones=" + to_string(bitset_count_ones(&bs)));
     print("t0=" + bool_str(bitset_test(&bs, 0)));
     print("t4=" + bool_str(bitset_test(&bs, 4)));
     print("t5=" + bool_str(bitset_test(&bs, 5)));
 
-    bitset_set(&mut bs, 65);
-    bitset_toggle(&mut bs, 125);
+    bitset_insert(&mut bs, 65);
+    bitset_flip(&mut bs, 125);
     print("grown_len=" + to_string(bitset_len(&bs)));
     print("grown_ones=" + to_string(bitset_count_ones(&bs)));
     print("t65=" + bool_str(bitset_test(&bs, 65)));
     print("t125=" + bool_str(bitset_test(&bs, 125)));
 
-    bitset_toggle(&mut bs, 5);
-    bitset_clear(&mut bs, 65);
+    bitset_flip(&mut bs, 5);
+    bitset_erase(&mut bs, 65);
     print("after_clear_ones=" + to_string(bitset_count_ones(&bs)));
     print("t5_after=" + bool_str(bitset_test(&bs, 5)));
     print("t65_after=" + bool_str(bitset_test(&bs, 65)));
 
     var a = bitset_new(4);
-    bitset_set(&mut a, 1);
-    bitset_set(&mut a, 3);
-    bitset_set(&mut a, 70);
+    bitset_insert(&mut a, 1);
+    bitset_insert(&mut a, 3);
+    bitset_insert(&mut a, 70);
 
     var b = bitset_new(8);
-    bitset_set(&mut b, 2);
-    bitset_set(&mut b, 3);
-    bitset_set(&mut b, 70);
-    bitset_set(&mut b, 130);
+    bitset_insert(&mut b, 2);
+    bitset_insert(&mut b, 3);
+    bitset_insert(&mut b, 70);
+    bitset_insert(&mut b, 130);
 
     let c_and = bitset_and(&a, &b);
     let c_or = bitset_or(&a, &b);

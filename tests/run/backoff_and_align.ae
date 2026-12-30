@@ -1,9 +1,9 @@
 // tests/run/backoff_and_align.ae
 // Acceptance fixture for std/core/{backoff,cow_state,alignment_mask}.
 
-use "../../std/core/backoff.ae";
-use "../../std/core/cell.ae";
-use "../../std/core/alignment_mask.ae";
+use "../../std/core/time.ae";
+use "../../std/core/collections.ae";
+use "../../std/core/bits.ae";
 
 fn main() {
     // 1. BackoffPolicy: exponential doubling and max_ms clamping

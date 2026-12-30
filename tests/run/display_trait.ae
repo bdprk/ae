@@ -1,5 +1,5 @@
 // covers: R:types.methods-traits, R:methods.traits-coherence
-use "../../std/alloc/fmt.ae";
+use "../../std/alloc/allocator.ae";
 
 pub struct Point {
     x: i64,

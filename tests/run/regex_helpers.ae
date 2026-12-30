@@ -1,6 +1,6 @@
 // std/core/regex.ae: byte-oriented matching over literals, classes,
 // quantifiers and anchors.
-use "../../std/core/regex.ae";
+use "../../std/core/parse.ae";
 
 fn show(pattern: &string, text: &string) {
     let found = find_match(pattern, text);

@@ -2,14 +2,14 @@
 // End-to-end daily-development CLI showcase combining:
 // cli_flags + dotenv + url + json_builder + semver + math_utils + table + assert_utils.
 
-use "../std/std/assert_utils.ae";
-use "../std/std/cli_flags.ae";
-use "../std/std/dotenv.ae";
-use "../std/std/json.ae";
-use "../std/std/math.ae";
-use "../std/std/semver.ae";
-use "../std/std/table.ae";
-use "../std/std/url.ae";
+use "../std/core/ops.ae";
+use "../std/os/cli.ae";
+use "../std/os/toml.ae";
+use "../std/os/json.ae";
+use "../std/core/math.ae";
+use "../std/os/codec.ae";
+use "../std/os/term.ae";
+use "../std/os/codec.ae";
 
 fn main() {
     // 1. Parse CLI flags

@@ -1,6 +1,6 @@
 // tests/run/semver_module.ae
 // Acceptance test for std/core/semver.ae across pure, --legacy, and --interp.
-use "../../std/core/semver.ae";
+use "../../std/os/codec.ae";
 
 fn bool_str(b: bool) -> string {
     if b { return "true"; }

@@ -1,0 +1,3423 @@
+// std/os/net.ae
+// Consolidated from: http.ae, http.ae, event_loop.ae, tcp.ae, query_builder.ae, tls.ae, net_addr.ae, https_client.ae, udp.ae, content_encoding.ae, socket.ae
+// Consolidated from: http.ae, http_keepalive.ae, http_pool.ae, http_stream.ae
+// A minimal HTTP/1.1 client and server over the native TCP layer.
+//
+// Scope: request/response messages with a header map, Content-Length bodies,
+// chunked responses, and connection-close framing. There is no TLS and no
+// keep-alive pool yet: every call opens one connection and closes it, which is
+// the shape a CLI tool or an internal service actually needs first.
+// Malformed input is reported in the message value, never by trapping:
+// a response with status 0 and a non-empty `error` is the failure case.
+// HTTP/1.1 sessions: one connection, several requests.
+// The session owns the socket handle and a pull buffer. A response is framed
+// by Content-Length, chunked transfer, or the close of the connection; the
+// first two leave the connection reusable, so `http_session_request` may run
+// again on the same value. A close-delimited response, `Connection: close`,
+// or a framing failure marks the session closed.
+// Bounded idle pool over HTTP/1.1 keep-alive sessions.
+// Each slot holds one connected socket that has finished a framed response
+// and can carry another request. `http_pool_acquire` returns an owned
+// `HttpSession`; `http_pool_release` detaches a reusable session back into its
+// slot or lets it close. Keys and handles live in parallel arrays because a
+// slot is cleared by writing zero into `handles`, not by removing an element.
+// Streaming HTTP/1.1 body reader over a TCP connection.
+// `read_response` in http.ae buffers the whole body before returning, which
+// cannot feed a server-sent-events loop. This module reads the head, then
+// hands out body bytes as they arrive: content-length, chunked and
+// close-delimited framing all produce successive `http_stream_next` pieces.
+// An empty piece means the body ended (or the connection failed; check
+// `http_stream_error`).
+// The transport is a plain TCP stream. A TLS layer wraps the same interface:
+// it supplies bytes, and this decoder never sees the difference.
+// Http helpers consolidated from the http_* micro-files (plan 5.1).
+// Unified non-blocking event loop multiplexing timers, TCP sockets,
+// child process stdout/stderr streams, and a shared Cancel token.
+// Native blocking TCP (M4.4 first rung).
+// Handles are opaque i64 values from the runtime's socket layer; every call
+// traps on failure with its source position. Hosts are dotted-quad IPv4
+// strings or "localhost" (DNS is a later rung), listeners bind loopback, and
+// port 0 asks the OS for an ephemeral port. A stream's Drop closes the handle
+// once; an explicit close zeroes it first, so the drop's close is a no-op.
+// Pure percent-encoded URL query-string builder.
+// TLS client streams over the platform provider.
+// The Linux provider is OpenSSL, loaded at run time from libssl.so.3; the
+// Windows provider is SChannel, loaded from secur32.dll. Neither needs a link
+// flag, and a provider that is missing fails with a diagnostic instead of
+// downgrading the connection.
+// The value owns one session: `close` releases it early, and `Drop` releases
+// it at scope exit. A handle of 0 means the session is already closed.
+// Pure IPv4 text/packed conversions and address classification helpers.
+// High-level HTTPS request helpers over the streaming transport.
+// `https_request` sends one request and buffers the whole response, which is
+// what a JSON API call needs. `https_sse_open` returns the streaming body so
+// a caller can feed server-sent events as they arrive. Both sit on
+// `std/net/http_stream.ae` and therefore share its framing rules.
+// Native blocking UDP over the runtime's socket layer (M4.4).
+// A UDP socket binds loopback (port 0 = ephemeral), sends one datagram to a
+// dotted-quad / "localhost" host and port, and blocks for one datagram on
+// receive (an empty datagram is legal; UDP has no EOF value). The handle is
+// the same descriptor type TCP uses, so `tcp_close` releases it.
+/// A bound loopback UDP socket; the OS handle is closed on drop.
+// HTTP `Content-Encoding` decoding shared by the plain and TLS clients.
+// Core Socket Address & Port Representation (M1.4 / M4.6)
+
+use "proc.ae";
+use "sync.ae";
+use "../core/time.ae";
+use "codec.ae";
+use "../core/str.ae";
+use "json.ae";
+use "term.ae";
+use "../alloc/bytes.ae";
+use "format.ae";
+
+// A parsed HTTP response. `status` is 0 when `error` explains why parsing
+// stopped; `headers` keys are lower-cased.
+pub struct HttpResponse {
+    status: i64,
+    reason: string,
+    headers: map[string, string],
+    body: string,
+    error: string,
+}
+
+// A parsed HTTP request on the server side.
+pub struct HttpRequest {
+    method: string,
+    target: string,
+    version: string,
+    headers: map[string, string],
+    body: string,
+    error: string,
+}
+
+pub struct HttpSession {
+    host: string,
+    port: i64,
+    handle: i64,
+    tls: bool,
+    buffer: string,
+    head: string,
+    status: i64,
+    mode: i64,
+    remaining: i64,
+    chunk_left: i64,
+    chunk_state: i64,
+    done: bool,
+    open: bool,
+    reusable: bool,
+    error: string,
+}
+
+pub struct HttpPool {
+    max_idle: i64,
+    hosts: Vec[string],
+    ports: Vec[i64],
+    tls_flags: Vec[i64],
+    handles: Vec[i64],
+}
+
+pub struct HttpPoolResponse {
+    status: i64,
+    body: string,
+    error: string,
+}
+
+pub struct TcpStream {
+    handle: i64,
+}
+
+pub struct HttpBody {
+    tcp: TcpStream,
+    tls: i64,
+    head: string,
+    status: i64,
+    chunked: bool,
+    remaining: i64,
+    buffer: string,
+    done: bool,
+    timeout_ms: i64,
+    error: string,
+}
+
+pub struct SseEvent {
+    event: string,
+    data: string,
+    id: string,
+    retry: i64,
+}
+
+pub struct SseParser {
+    buffer: string,
+    event: string,
+    data: string,
+    id: string,
+    retry: i64,
+}
+
+#[derive(Copy)]
+#[stable]
+pub enum LoopEventKind {
+    None,
+    TcpReady,
+    TcpClosed,
+    ProcReady,
+    ProcClosed,
+    TerminalReady,
+    TimerFired,
+    Cancelled,
+}
+
+#[stable]
+pub struct LoopEvent {
+    kind: LoopEventKind,
+    id: i64,
+}
+
+#[stable]
+pub struct EventLoop {
+    tcp_ids: Vec[i64],
+    tcp_handles: Vec[i64],
+    tls_ids: Vec[i64],
+    tls_handles: Vec[i64],
+    proc_ids: Vec[i64],
+    proc_handles: Vec[i64],
+    proc_streams: Vec[i64],
+    timer_ids: Vec[i64],
+    timer_deadlines: Vec[i64],
+    terminal_id: i64,
+    terminal_active: bool,
+    terminal_pending: string,
+}
+
+/// A bound loopback TCP listener; the OS handle is closed on drop.
+pub struct TcpListener {
+    handle: i64,
+}
+
+/// A connected TCP stream; the OS handle is closed on drop.
+
+pub struct TlsStream {
+    handle: i64,
+}
+
+pub struct HttpsResponse {
+    status: i64,
+    body: string,
+    error: string,
+}
+
+pub struct UdpSocket {
+    handle: i64,
+}
+
+pub struct SocketAddrV4 {
+    ip: Ipv4Addr,
+    port: i64,
+}
+
+fn http_lower_ascii(text: &string) -> string {
+    let raw = bytes(text);
+    var out = "";
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b >= 65 && b <= 90 {
+            out += slice("abcdefghijklmnopqrstuvwxyz", b - 65, b - 64);
+        } else {
+            out += slice(text, i, i + 1);
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn is_hex_digit(b: i64) -> bool {
+    return (b >= 48 && b <= 57) || (b >= 97 && b <= 102) || (b >= 65 && b <= 70);
+}
+
+fn hex_value(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; }
+    if b >= 97 && b <= 102 { return b - 87; }
+    return b - 55;
+}
+
+// Split "name: value" and store the lower-cased name on a response. Lines
+// without a colon are ignored, which is what a tolerant client should do.
+fn add_response_header(response: &mut HttpResponse, line: &string) -> () {
+    let colon = find(line, ":");
+    match colon {
+        IntResult::Ok(at) => {
+            let name = http_lower_ascii(trim(slice(line, 0, at)));
+            let value = trim(slice(line, at + 1, len(line)));
+            response.headers[name] = value;
+        }
+        IntResult::Err(_) => {}
+    }
+}
+
+fn add_request_header(request: &mut HttpRequest, line: &string) -> () {
+    let colon = find(line, ":");
+    match colon {
+        IntResult::Ok(at) => {
+            let name = http_lower_ascii(trim(slice(line, 0, at)));
+            let value = trim(slice(line, at + 1, len(line)));
+            request.headers[name] = value;
+        }
+        IntResult::Err(_) => {}
+    }
+}
+
+// Copy the header value for `name` (case-insensitive), or "" when absent.
+pub fn header(response: &HttpResponse, name: &string) -> string {
+    let key = http_lower_ascii(name);
+    let got = map_get(response.headers, key);
+    match got {
+        ReadResult::Ok(value) => { return to_string(value); }
+        ReadResult::Err(_) => { return ""; }
+    }
+}
+
+pub fn request_header(request: &HttpRequest, name: &string) -> string {
+    let key = http_lower_ascii(name);
+    let got = map_get(request.headers, key);
+    match got {
+        ReadResult::Ok(value) => { return to_string(value); }
+        ReadResult::Err(_) => { return ""; }
+    }
+}
+
+fn empty_response(error: &string) -> HttpResponse {
+    return HttpResponse {
+        status: 0,
+        reason: "",
+        headers: strmap_new(),
+        body: "",
+        error: to_string(error),
+    };
+}
+
+// Fill a response from a complete head (status line + headers). Returns the
+// index just past the blank line, or -1 when the head is malformed.
+fn parse_response_head(raw: &string, response: &mut HttpResponse, end: i64) -> i64 {
+    let head = slice(raw, 0, end);
+    let lines_found = lines(head);
+    if len(lines_found) == 0 { return -1; }
+    let status_line = split(lines_found[0], " ");
+    if len(status_line) < 2 { return -1; }
+    // Read the elements as views: binding them with `let` would move the
+    // string elements out of the local vector (ADR-0250), and the dynamic
+    // read below could then not be proven disjoint from the moved slots.
+    if !starts_with(status_line[0], "HTTP/") { return -1; }
+    let parsed = parse_int(status_line[1]);
+    match parsed {
+        IntResult::Ok(code) => { response.status = code; }
+        IntResult::Err(_) => { return -1; }
+    }
+    var reason_text = "";
+    var piece = 2;
+    while piece < len(status_line) {
+        if piece > 2 { reason_text += " "; }
+        reason_text += to_string(status_line[piece]);
+        piece += 1;
+    }
+    response.reason = trim(reason_text);
+    var i = 1;
+    while i < len(lines_found) {
+        add_response_header(&mut response, lines_found[i]);
+        i += 1;
+    }
+    return end + 4;
+}
+
+// Read one HTTP response from `stream` and parse it.
+//
+// Framing: Content-Length when present, chunked transfer when the header says
+// so, otherwise everything until the peer closes. The stream is expected to be
+// non-blocking or freshly connected; the reader switches it to non-blocking for
+// the duration of the call.
+pub fn read_response(stream: &TcpStream) -> HttpResponse {
+    var response = empty_response("");
+    stream.set_nonblocking(true);
+    var raw = "";
+    var head_end = -1;
+    var idle = 0;
+    while head_end < 0 && idle < 20 {
+        if stream.wait_read(2000) {
+            let part = stream.try_recv(65536);
+            match part {
+                ReadResult::Ok(chunk) => {
+                    if len(chunk) == 0 { idle += 1; } else { raw += to_string(chunk); }
+                }
+                ReadResult::Err(_) => { idle += 1; }
+            }
+        } else {
+            idle += 1;
+        }
+        let hit = find(raw, "\r\n\r\n");
+        match hit {
+            IntResult::Ok(at) => { head_end = at; }
+            IntResult::Err(_) => {}
+        }
+    }
+    if head_end < 0 {
+        return empty_response("no response head");
+    }
+    let body_start = parse_response_head(raw, &mut response, head_end);
+    if body_start < 0 {
+        return empty_response("malformed status line");
+    }
+    let declared = header(&response, "content-length");
+    let chunked = header(&response, "transfer-encoding");
+    var body = slice(raw, body_start, len(raw));
+    if len(declared) > 0 {
+        let want = parse_int(declared);
+        match want {
+            IntResult::Ok(size) => {
+                var idle_rounds = 0;
+                while len(body) < size && idle_rounds < 50 {
+                    if stream.wait_read(2000) {
+                        let part = stream.try_recv(65536);
+                        match part {
+                            ReadResult::Ok(chunk) => {
+                                if len(chunk) == 0 { idle_rounds += 1; } else { body += to_string(chunk); }
+                            }
+                            ReadResult::Err(_) => { idle_rounds += 1; }
+                        }
+                    } else {
+                        idle_rounds += 1;
+                    }
+                }
+                if len(body) > size { body = slice(body, 0, size); }
+            }
+            IntResult::Err(_) => { response.error = "bad content-length"; }
+        }
+    } else if chunked == "chunked" {
+        let decoded = decode_chunked(body);
+        match decoded {
+            ReadResult::Ok(text) => { body = to_string(text); }
+            ReadResult::Err(reason) => { response.error = to_string(reason); }
+        }
+    } else {
+        var idle_rounds = 0;
+        while idle_rounds < 20 {
+            if stream.wait_read(2000) {
+                let part = stream.try_recv(65536);
+                match part {
+                    ReadResult::Ok(chunk) => {
+                        if len(chunk) == 0 { idle_rounds = 20; } else { body += to_string(chunk); }
+                    }
+                    ReadResult::Err(_) => { idle_rounds += 1; }
+                }
+            } else {
+                idle_rounds += 1;
+            }
+        }
+    }
+    let encoding = header(&response, "content-encoding");
+    if len(encoding) > 0 {
+        body = decode_content(body, encoding);
+    }
+    response.body = body;
+    return response;
+}
+
+// Decode a chunked body. `raw` starts at the first size line.
+pub fn decode_chunked(raw: &string) -> ReadResult {
+    var out = "";
+    var at = 0;
+    let total = len(raw);
+    while at < total {
+        let line_end = find(slice(raw, at, total), "\r\n");
+        match line_end {
+            IntResult::Ok(offset) => {
+                let size_text = trim(slice(raw, at, at + offset));
+                let semicolon = find(size_text, ";");
+                var digits = slice(size_text, 0, len(size_text));
+                match semicolon {
+                    IntResult::Ok(cut) => { digits = trim(slice(size_text, 0, cut)); }
+                    IntResult::Err(_) => {}
+                }
+                var size = 0;
+                var i = 0;
+                if len(digits) == 0 { return ReadResult::Err("empty chunk size"); }
+                while i < len(digits) {
+                    let b = bytes(digits)[i];
+                    if !is_hex_digit(b) { return ReadResult::Err("bad chunk size"); }
+                    size = size * 16 + hex_value(b);
+                    i += 1;
+                }
+                at = at + offset + 2;
+                if size == 0 { break; }
+                if at + size > total { return ReadResult::Err("short chunk"); }
+                out += slice(raw, at, at + size);
+                at = at + size;
+                if at + 2 <= total { at += 2; } else { at = total; }
+            }
+            IntResult::Err(_) => { return ReadResult::Err("short chunk header"); }
+        }
+    }
+    return ReadResult::Ok(out);
+}
+
+// Send a request and read its response. `extra_headers` is a raw block such as
+// "Accept: text/plain\r\n" (may be empty).
+pub fn request(method: &string, host: &string, port: i64,
+target: &string, extra_headers: &string, body: &string) -> HttpResponse {
+    var stream = tcp_dial(host, port);
+    var head = to_string(method) + " " + to_string(target) + " HTTP/1.1\r\n";
+    head += "Host: " + to_string(host) + ":" + to_string(port) + "\r\n";
+    head += "Connection: close\r\n";
+    head += "Accept-Encoding: gzip, deflate\r\n";
+    head += to_string(extra_headers);
+    if len(body) > 0 {
+        head += "Content-Length: " + to_string(len(body)) + "\r\n";
+    }
+    head += "\r\n";
+    let _sent = stream.send(head + to_string(body));
+    let response = read_response(&stream);
+    stream.close();
+    return response;
+}
+
+pub fn get(host: &string, port: i64, target: &string) -> HttpResponse {
+    return request("GET", host, port, target, "", "");
+}
+
+pub fn post(host: &string, port: i64, target: &string, content_type: &string, body: &string) -> HttpResponse {
+    let headers = "Content-Type: " + to_string(content_type) + "\r\n";
+    return request("POST", host, port, target, headers, body);
+}
+
+// --- server side ---------------------------------------------------------
+
+fn empty_request(error: &string) -> HttpRequest {
+    return HttpRequest {
+        method: "",
+        target: "",
+        version: "",
+        headers: strmap_new(),
+        body: "",
+        error: to_string(error),
+    };
+}
+
+// Read and parse one request from an accepted connection.
+pub fn read_request(stream: &TcpStream) -> HttpRequest {
+    var request = empty_request("");
+    stream.set_nonblocking(true);
+    var raw = "";
+    var head_end = -1;
+    var idle = 0;
+    while head_end < 0 && idle < 20 {
+        if stream.wait_read(2000) {
+            let part = stream.try_recv(65536);
+            match part {
+                ReadResult::Ok(chunk) => {
+                    if len(chunk) == 0 { idle += 1; } else { raw += to_string(chunk); }
+                }
+                ReadResult::Err(_) => { idle += 1; }
+            }
+        } else {
+            idle += 1;
+        }
+        let hit = find(raw, "\r\n\r\n");
+        match hit {
+            IntResult::Ok(at) => { head_end = at; }
+            IntResult::Err(_) => {}
+        }
+    }
+    if head_end < 0 {
+        return empty_request("no request head");
+    }
+    let head = slice(raw, 0, head_end);
+    let lines_found = lines(head);
+    if len(lines_found) == 0 {
+        return empty_request("empty request");
+    }
+    let first = split(lines_found[0], " ");
+    if len(first) < 3 {
+        return empty_request("malformed request line");
+    }
+    request.method = trim(first[0]);
+    request.target = trim(first[1]);
+    request.version = trim(first[2]);
+    var i = 1;
+    while i < len(lines_found) {
+        add_request_header(&mut request, lines_found[i]);
+        i += 1;
+    }
+    var body = slice(raw, head_end + 4, len(raw));
+    let declared = request_header(&request, "content-length");
+    if len(declared) > 0 {
+        let want = parse_int(declared);
+        match want {
+            IntResult::Ok(size) => {
+                var idle_rounds = 0;
+                while len(body) < size && idle_rounds < 50 {
+                    if stream.wait_read(2000) {
+                        let part = stream.try_recv(65536);
+                        match part {
+                            ReadResult::Ok(chunk) => {
+                                if len(chunk) == 0 { idle_rounds += 1; } else { body += to_string(chunk); }
+                            }
+                            ReadResult::Err(_) => { idle_rounds += 1; }
+                        }
+                    } else {
+                        idle_rounds += 1;
+                    }
+                }
+                if len(body) > size { body = slice(body, 0, size); }
+            }
+            IntResult::Err(_) => { request.error = "bad content-length"; }
+        }
+    }
+    request.body = body;
+    return request;
+}
+
+// Write a complete response and close the connection.
+pub fn respond(stream: &TcpStream, status: i64, reason: &string,
+content_type: &string, body: &string) -> i64 {
+    var head = "HTTP/1.1 " + to_string(status) + " " + to_string(reason) + "\r\n";
+    head += "Content-Type: " + to_string(content_type) + "\r\n";
+    head += "Content-Length: " + to_string(len(body)) + "\r\n";
+    head += "Connection: close\r\n\r\n";
+    return stream.send(head + to_string(body));
+}
+
+// Accept one connection, read one request and hand back both halves so the
+// caller can answer and close.
+pub fn accept_request(listener: &TcpListener) -> HttpRequest {
+    var stream = tcp_accept_one(listener);
+    let request = read_request(&stream);
+    stream.close();
+    return request;
+}
+
+fn session_new(host: &string, port: i64, handle: i64, tls: bool) -> HttpSession {
+    return HttpSession {
+        host: slice(host, 0, len(host)),
+        port: port,
+        handle: handle,
+        tls: tls,
+        buffer: "",
+        head: "",
+        status: 0,
+        mode: 0,
+        remaining: 0,
+        chunk_left: 0,
+        chunk_state: 0,
+        done: true,
+        open: true,
+        reusable: false,
+        error: "",
+    };
+}
+
+/// Open a plain TCP session. The handle transfers to the session; the dial
+/// wrapper's own drop is disabled before it goes out of scope.
+#[stable]
+pub fn http_session_open(host: &string, port: i64) -> HttpSession {
+    var stream = tcp_dial(host, port);
+    let handle = stream.handle;
+    stream.handle = 0;
+    return session_new(host, port, handle, false);
+}
+
+/// Open a TLS session, same ownership transfer.
+#[stable]
+pub fn https_session_open(host: &string, port: i64) -> HttpSession {
+    var stream = tls_dial(host, port);
+    let handle = stream.handle;
+    stream.handle = 0;
+    return session_new(host, port, handle, true);
+}
+
+/// Take ownership of an already-connected socket handle. The pool in
+/// `http_pool.ae` uses this to restore an idle connection; application code
+/// normally opens sessions through the two constructors above.
+#[stable]
+pub fn http_session_adopt(host: &string, port: i64, tls: bool, handle: i64) -> HttpSession {
+    return session_new(host, port, handle, tls);
+}
+
+/// Move the socket handle out of the session without closing it. The session
+/// becomes closed and empty; the caller takes over the close duty.
+#[stable]
+pub fn http_session_detach(session: &mut HttpSession) -> i64 {
+    let handle = session.handle;
+    session.handle = 0;
+    session.open = false;
+    session.reusable = false;
+    return handle;
+}
+
+/// The host the session was opened for.
+#[stable]
+pub fn http_session_host(session: &HttpSession) -> string {
+    return slice(session.host, 0, len(session.host));
+}
+
+/// The port the session was opened for.
+#[stable]
+pub fn http_session_port(session: &HttpSession) -> i64 {
+    return session.port;
+}
+
+/// Whether the session carries TLS.
+#[stable]
+pub fn http_session_is_tls(session: &HttpSession) -> bool {
+    return session.tls;
+}
+
+fn session_recv(session: &mut HttpSession, limit: i64) -> string {
+    if session.tls {
+        return tls_recv(session.handle, limit);
+    }
+    match tcp_recv_timeout(session.handle, limit, 30000) {
+        ReadResult::Ok(chunk) => { return to_string(chunk); }
+        ReadResult::Err(_) => { return ""; }
+    }
+}
+
+fn session_send(session: &mut HttpSession, text: &string) -> i64 {
+    if session.tls {
+        return tls_send(session.handle, text);
+    }
+    return tcp_send(session.handle, text);
+}
+
+fn append_buffer(session: &mut HttpSession, text: &string) -> () {
+    let merged = slice(session.buffer, 0, len(session.buffer)) + to_string(text);
+    session.buffer = merged;
+}
+
+// Header names are compared case-insensitively; `encoding_is` owns that
+// comparison for the whole HTTP layer.
+fn header_value(head: &string, name: &string) -> string {
+    let raw_lines = split(head, "\r\n");
+    var i = 1;
+    while i < len(raw_lines) {
+        let line = raw_lines[i];
+        match find(line, ":") {
+            IntResult::Ok(at) => {
+                let key = slice(line, 0, at);
+                if encoding_is(key, name) {
+                    return trim(slice(line, at + 1, len(line)));
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+fn status_of(raw: &string) -> i64 {
+    let raw_lines = split(raw, "\r\n");
+    if len(raw_lines) < 1 { return 0; }
+    let parts = split(raw_lines[0], " ");
+    if len(parts) < 2 { return 0; }
+    match parse_int(parts[1]) {
+        IntResult::Ok(code) => { return code; }
+        IntResult::Err(_) => { return 0; }
+    }
+}
+
+fn parse_hex(text: &string) -> i64 {
+    let raw = bytes(text);
+    var value = 0;
+    var i = 0;
+    while i < len(raw) {
+        let byte = raw[i];
+        var digit = 0;
+        if byte >= 48 && byte <= 57 {
+            digit = byte - 48;
+        } else if byte >= 97 && byte <= 102 {
+            digit = byte - 87;
+        } else if byte >= 65 && byte <= 70 {
+            digit = byte - 55;
+        } else {
+            break;
+        }
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    return value;
+}
+
+fn finish_response(session: &mut HttpSession) -> () {
+    session.done = true;
+    if !session.reusable {
+        session.open = false;
+    }
+}
+
+fn next_length(session: &mut HttpSession) -> string {
+    while session.remaining > 0 && len(session.buffer) == 0 {
+        let chunk = session_recv(session, 65536);
+        if len(chunk) == 0 {
+            session.error = "short body";
+            session.reusable = false;
+            finish_response(session);
+            return "";
+        }
+        append_buffer(session, chunk);
+    }
+    if session.remaining <= 0 {
+        finish_response(session);
+        return "";
+    }
+    var take = len(session.buffer);
+    if take > session.remaining { take = session.remaining; }
+    let piece = slice(session.buffer, 0, take);
+    let rest = slice(session.buffer, take, len(session.buffer));
+    session.buffer = rest;
+    session.remaining = session.remaining - take;
+    if session.remaining == 0 {
+        finish_response(session);
+    }
+    return piece;
+}
+
+fn next_chunked(session: &mut HttpSession) -> string {
+    var guard = 0;
+    while true {
+        if session.chunk_state == 0 {
+            var at = -1;
+            match find(session.buffer, "\r\n") {
+                IntResult::Ok(found) => { at = found; }
+                IntResult::Err(_) => {}
+            }
+            if at < 0 {
+                let chunk = session_recv(session, 8192);
+                if len(chunk) == 0 {
+                    session.error = "short chunk header";
+                    session.reusable = false;
+                    finish_response(session);
+                    return "";
+                }
+                append_buffer(session, chunk);
+                continue;
+            }
+            let line = slice(session.buffer, 0, at);
+            let rest = slice(session.buffer, at + 2, len(session.buffer));
+            session.buffer = rest;
+            let size = parse_hex(line);
+            if size == 0 {
+                session.chunk_state = 2;
+            } else {
+                session.chunk_left = size;
+                session.chunk_state = 1;
+            }
+        } else if session.chunk_state == 1 {
+            if session.chunk_left == 0 {
+                var at = -1;
+                match find(session.buffer, "\r\n") {
+                    IntResult::Ok(found) => { at = found; }
+                    IntResult::Err(_) => {}
+                }
+                if at >= 0 {
+                    let rest = slice(session.buffer, at + 2, len(session.buffer));
+                    session.buffer = rest;
+                    session.chunk_state = 0;
+                } else {
+                    let chunk = session_recv(session, 8192);
+                    if len(chunk) == 0 {
+                        session.error = "short chunk data";
+                        session.reusable = false;
+                        finish_response(session);
+                        return "";
+                    }
+                    append_buffer(session, chunk);
+                }
+            } else {
+                if len(session.buffer) == 0 {
+                    let chunk = session_recv(session, 8192);
+                    if len(chunk) == 0 {
+                        session.error = "short chunk data";
+                        session.reusable = false;
+                        finish_response(session);
+                        return "";
+                    }
+                    append_buffer(session, chunk);
+                    continue;
+                }
+                var take = len(session.buffer);
+                if take > session.chunk_left { take = session.chunk_left; }
+                let piece = slice(session.buffer, 0, take);
+                let rest = slice(session.buffer, take, len(session.buffer));
+                session.buffer = rest;
+                session.chunk_left = session.chunk_left - take;
+                return piece;
+            }
+        } else {
+            var at = -1;
+            match find(session.buffer, "\r\n") {
+                IntResult::Ok(found) => { at = found; }
+                IntResult::Err(_) => {}
+            }
+            if at < 0 {
+                let chunk = session_recv(session, 8192);
+                if len(chunk) == 0 {
+                    session.error = "short chunk trailer";
+                    session.reusable = false;
+                    finish_response(session);
+                    return "";
+                }
+                append_buffer(session, chunk);
+                continue;
+            }
+            let line = slice(session.buffer, 0, at);
+            let rest = slice(session.buffer, at + 2, len(session.buffer));
+            session.buffer = rest;
+            if len(line) == 0 {
+                finish_response(session);
+                return "";
+            }
+        }
+        guard = guard + 1;
+        if guard > 65536 {
+            session.error = "chunk framing loop";
+            session.reusable = false;
+            finish_response(session);
+            return "";
+        }
+    }
+    return "";
+}
+
+fn next_close(session: &mut HttpSession) -> string {
+    if len(session.buffer) > 0 {
+        let piece = slice(session.buffer, 0, len(session.buffer));
+        session.buffer = "";
+        return piece;
+    }
+    let chunk = session_recv(session, 65536);
+    if len(chunk) == 0 {
+        session.done = true;
+        session.open = false;
+        session.reusable = false;
+        return "";
+    }
+    return chunk;
+}
+
+/// Send a request and read its response head. Returns the status code (0 with
+/// a non-empty `http_session_error` on failure).
+#[stable]
+pub fn http_session_request(session: &mut HttpSession, method: &string, target: &string, headers: &string, body: &string) -> i64 {
+    if !session.open {
+        session.error = "session closed";
+        return 0;
+    }
+    var request = method + " " + target + " HTTP/1.1\r\n";
+    request += "Host: " + slice(session.host, 0, len(session.host)) + "\r\n";
+    if len(body) > 0 {
+        request += "Content-Length: " + to_string(len(body)) + "\r\n";
+    }
+    request += headers;
+    request += "\r\n";
+    request += body;
+    let _sent = session_send(session, request);
+    session.buffer = "";
+    session.head = "";
+    session.status = 0;
+    session.done = false;
+    session.error = "";
+    session.reusable = false;
+    session.mode = 0;
+    session.remaining = 0;
+    session.chunk_left = 0;
+    session.chunk_state = 0;
+    var raw = "";
+    var head_end = -1;
+    var guard = 0;
+    while head_end < 0 && guard < 100 {
+        let chunk = session_recv(session, 8192);
+        if len(chunk) == 0 { break; }
+        raw += chunk;
+        match find(raw, "\r\n\r\n") {
+            IntResult::Ok(at) => { head_end = at; }
+            IntResult::Err(_) => {}
+        }
+        guard = guard + 1;
+    }
+    if head_end < 0 {
+        session.error = "no response head";
+        session.open = false;
+        return 0;
+    }
+    session.head = slice(raw, 0, head_end + 4);
+    session.status = status_of(raw);
+    session.buffer = slice(raw, head_end + 4, len(raw));
+    let declared = header_value(session.head, "content-length");
+    let transfer = header_value(session.head, "transfer-encoding");
+    let connection = header_value(session.head, "connection");
+    if len(declared) > 0 {
+        match parse_int(declared) {
+            IntResult::Ok(size) => {
+                session.mode = 1;
+                session.remaining = size;
+            }
+            IntResult::Err(_) => {
+                session.error = "bad content-length";
+                session.mode = 3;
+            }
+        }
+    } else if encoding_is(transfer, "chunked") {
+        session.mode = 2;
+    } else {
+        session.mode = 3;
+    }
+    session.reusable = session.mode != 3 && !encoding_is(connection, "close");
+    return session.status;
+}
+
+/// The next body piece; an empty string marks the end of the response.
+#[stable]
+pub fn http_session_read(session: &mut HttpSession) -> string {
+    if session.done { return ""; }
+    if session.mode == 1 { return next_length(session); }
+    if session.mode == 2 { return next_chunked(session); }
+    return next_close(session);
+}
+
+/// Read the whole body, then decode its Content-Encoding.
+#[stable]
+pub fn http_session_read_all(session: &mut HttpSession) -> string {
+    var text = "";
+    while true {
+        let piece = http_session_read(session);
+        if len(piece) == 0 { break; }
+        text += piece;
+    }
+    let encoding = header_value(session.head, "content-encoding");
+    if len(encoding) > 0 {
+        return decode_content(text, encoding);
+    }
+    return text;
+}
+
+/// Release the connection now; a later drop is a no-op.
+#[stable]
+pub fn http_session_close(session: &mut HttpSession) -> () {
+    if session.handle != 0 {
+        if session.tls {
+            let _closed = tls_close(session.handle);
+        } else {
+            let _closed = tcp_close(session.handle);
+        }
+        session.handle = 0;
+    }
+    session.open = false;
+    session.reusable = false;
+}
+
+/// The status of the last response, 0 before the first request or on failure.
+#[stable]
+pub fn http_session_status(session: &HttpSession) -> i64 {
+    return session.status;
+}
+
+/// The raw head of the last response.
+#[stable]
+pub fn http_session_head(session: &HttpSession) -> string {
+    return slice(session.head, 0, len(session.head));
+}
+
+/// The failure text of the last request or read, or the empty string.
+#[stable]
+pub fn http_session_error(session: &HttpSession) -> string {
+    return slice(session.error, 0, len(session.error));
+}
+
+/// Whether the connection can carry another request.
+#[stable]
+pub fn http_session_reusable(session: &HttpSession) -> bool {
+    return session.open && session.reusable;
+}
+
+/// Create a pool with room for at most `max_idle` idle connections. A zero or
+/// negative limit closes every released session.
+#[stable]
+pub fn http_pool_new(max_idle: i64) -> HttpPool {
+    var limit = max_idle;
+    if limit < 0 { limit = 0; }
+    return HttpPool {
+        max_idle: limit,
+        hosts: vec[],
+        ports: vec[],
+        tls_flags: vec[],
+        handles: vec[],
+    };
+}
+
+/// The number of idle connections currently parked in the pool.
+#[stable]
+pub fn http_pool_idle_count(pool: &HttpPool) -> i64 {
+    var count = 0;
+    var i = 0;
+    while i < len(pool.handles) {
+        if pool.handles[i] != 0 { count = count + 1; }
+        i = i + 1;
+    }
+    return count;
+}
+
+fn pool_dial(host: &string, port: i64, tls: bool) -> HttpSession {
+    if tls {
+        return https_session_open(host, port);
+    }
+    return http_session_open(host, port);
+}
+
+fn pool_close_handle(handle: i64, tls: bool) -> () {
+    if handle == 0 { return; }
+    if tls {
+        let _closed = tls_close(handle);
+    } else {
+        let _closed = tcp_close(handle);
+    }
+}
+
+fn pool_key_matches(pool: &mut HttpPool, at: i64, host: &string, port: i64, tls: bool) -> bool {
+    if pool.handles[at] == 0 { return false; }
+    var expected = 0;
+    if tls { expected = 1; }
+    return pool.ports[at] == port && pool.tls_flags[at] == expected && pool.hosts[at] == host;
+}
+
+/// Take an idle connection for `host:port`, or open one when no slot matches.
+#[stable]
+pub fn http_pool_acquire(pool: &mut HttpPool, host: &string, port: i64, tls: bool) -> HttpSession {
+    var at = 0;
+    while at < len(pool.handles) {
+        if pool_key_matches(pool, at, host, port, tls) {
+            let handle = pool.handles[at];
+            pool.handles[at] = 0;
+            return http_session_adopt(host, port, tls, handle);
+        }
+        at = at + 1;
+    }
+    return pool_dial(host, port, tls);
+}
+
+fn pool_close_slot(pool: &mut HttpPool, at: i64) -> () {
+    let handle = pool.handles[at];
+    pool_close_handle(handle, pool.tls_flags[at] != 0);
+    pool.handles[at] = 0;
+}
+
+fn pool_store(pool: &mut HttpPool, host: string, port: i64, tls: bool, handle: i64) -> () {
+    var at = -1;
+    var i = 0;
+    while i < len(pool.handles) {
+        if pool.handles[i] == 0 {
+            at = i;
+            i = len(pool.handles);
+        } else {
+            i = i + 1;
+        }
+    }
+    if at < 0 {
+        if len(pool.handles) < pool.max_idle {
+            push(pool.hosts, "");
+            push(pool.ports, 0);
+            push(pool.tls_flags, 0);
+            push(pool.handles, 0);
+            at = len(pool.handles) - 1;
+        } else {
+            at = 0;
+            pool_close_slot(pool, at);
+        }
+    }
+    pool.hosts[at] = host;
+    pool.ports[at] = port;
+    if tls { pool.tls_flags[at] = 1; } else { pool.tls_flags[at] = 0; }
+    pool.handles[at] = handle;
+}
+
+/// Park a detached reusable handle under its key. The caller owns the
+/// reusable/detach decision; a zero handle is ignored.
+#[stable]
+pub fn http_pool_release(pool: &mut HttpPool, host: string, port: i64, tls: bool, handle: i64) -> () {
+    if handle == 0 || pool.max_idle == 0 {
+        pool_close_handle(handle, tls);
+        return;
+    }
+    pool_store(pool, host, port, tls, handle);
+}
+
+/// Close every idle connection and empty all slots.
+#[stable]
+pub fn http_pool_close_all(pool: &mut HttpPool) -> () {
+    var i = 0;
+    while i < len(pool.handles) {
+        pool_close_slot(pool, i);
+        i = i + 1;
+    }
+}
+
+fn pool_send(host: &string, port: i64, tls: bool, method: &string, target: &string, headers: &string, body: &string) -> HttpPoolResponse {
+    var session = pool_dial(host, port, tls);
+    let status = http_session_request(&mut session, method, target, headers, body);
+    if status == 0 {
+        return HttpPoolResponse {
+            status: 0,
+            body: "",
+            error: http_session_error(&session),
+        };
+    }
+    let text = http_session_read_all(&mut session);
+    return HttpPoolResponse {
+        status: status,
+        body: text,
+        error: http_session_error(&session),
+    };
+}
+
+/// Send one request through an idle pooled connection, opening a fresh
+/// connection when no slot matches. A failed request is retried once on a new
+/// connection so a server-side keep-alive timeout does not fail the call.
+#[stable]
+pub fn http_pool_request(pool: &mut HttpPool, host: &string, port: i64, tls: bool, method: &string, target: &string, headers: &string, body: &string) -> HttpPoolResponse {
+    var session = http_pool_acquire(pool, host, port, tls);
+    var status = http_session_request(&mut session, method, target, headers, body);
+    if status == 0 {
+        let first_error = http_session_error(&session);
+        let retried = pool_send(host, port, tls, method, target, headers, body);
+        if retried.status == 0 {
+            return HttpPoolResponse {
+                status: 0,
+                body: "",
+                error: first_error + "; retry: " + retried.error,
+            };
+        }
+        return retried;
+    }
+    let text = http_session_read_all(&mut session);
+    let failure = http_session_error(&session);
+    let response = HttpPoolResponse { status: status, body: text, error: failure };
+    if http_session_reusable(&session) {
+        let session_host = http_session_host(&session);
+        let session_port = http_session_port(&session);
+        let session_tls = http_session_is_tls(&session);
+        let handle = http_session_detach(&mut session);
+        http_pool_release(pool, session_host, session_port, session_tls, handle);
+    }
+    return response;
+}
+
+/// Send a request and read its response head. The body is left unread.
+#[stable]
+pub fn http_stream_open(host: &string, port: i64, method: &string, target: &string, headers: &string, body: &string) -> HttpBody {
+    var stream = tcp_dial(host, port);
+    var request = method + " " + target + " HTTP/1.1\r\nHost: " + host + "\r\nUser-Agent: ae/1.0\r\nConnection: close\r\n";
+    if len(body) > 0 {
+        request += "Content-Length: " + to_string(len(body)) + "\r\n";
+    }
+    request += headers;
+    request += "\r\n";
+    request += body;
+    let _sent = stream.send(request);
+    var buffer = "";
+    var head_end = -1;
+    var guard = 0;
+    while head_end < 0 && guard < 100 {
+        match stream.recv_timeout(4096, 30000) {
+            ReadResult::Ok(chunk) => {
+                let text = to_string(chunk);
+                if len(text) == 0 { break; }
+                buffer += text;
+            }
+            ReadResult::Err(_) => { head_end = -2; }
+        }
+        match find(buffer, "\r\n\r\n") {
+            IntResult::Ok(at) => { head_end = at; }
+            IntResult::Err(_) => {}
+        }
+        guard = guard + 1;
+    }
+    return make_body(head_end, buffer, stream, 0, 30000);
+}
+
+/// Send a request over TLS and read its response head. The body is left
+/// unread, exactly like `http_stream_open`.
+#[stable]
+pub fn https_stream_open(host: &string, port: i64, method: &string, target: &string, headers: &string, body: &string) -> HttpBody {
+    let handle = tls_connect(host, port);
+    var request = method + " " + target + " HTTP/1.1\r\nHost: " + host + "\r\nUser-Agent: ae/1.0\r\nConnection: close\r\n";
+    if len(body) > 0 {
+        request += "Content-Length: " + to_string(len(body)) + "\r\n";
+    }
+    request += headers;
+    request += "\r\n";
+    request += body;
+    let _sent = tls_send(handle, request);
+    var buffer = "";
+    var head_end = -1;
+    var guard = 0;
+    while head_end < 0 && guard < 100 {
+        let chunk = tls_recv(handle, 4096);
+        if len(chunk) == 0 { break; }
+        buffer += chunk;
+        match find(buffer, "\r\n\r\n") {
+            IntResult::Ok(at) => { head_end = at; }
+            IntResult::Err(_) => {}
+        }
+        guard = guard + 1;
+    }
+    return make_body(head_end, buffer, tcp_closed(), handle, 30000);
+}
+
+fn make_body(head_end: i64, buffer: &string, tcp: TcpStream, tls: i64, timeout_ms: i64) -> HttpBody {
+    var head = "";
+    var rest = "";
+    var status = 0;
+    var chunked = false;
+    var remaining = -1;
+    var done = false;
+    var error = "";
+    if head_end == -2 {
+        done = true;
+        error = "timed out";
+    } else if head_end < 0 {
+        done = true;
+        error = "no response head";
+    } else {
+        head = slice(buffer, 0, head_end + 4);
+        rest = slice(buffer, head_end + 4, len(buffer));
+        status = parse_status(head);
+        chunked = stream_header_value(head, "transfer-encoding") == "chunked";
+        let declared = stream_header_value(head, "content-length");
+        if len(declared) > 0 {
+            match parse_int(declared) {
+                IntResult::Ok(size) => { remaining = size; }
+                IntResult::Err(_) => {}
+            }
+        }
+    }
+    return HttpBody {
+        tcp: tcp,
+        tls: tls,
+        head: head,
+        status: status,
+        chunked: chunked,
+        remaining: remaining,
+        buffer: rest,
+        done: done,
+        timeout_ms: timeout_ms,
+        error: error,
+    };
+}
+
+impl HttpBody {
+    fn recv_chunk(&self, limit: i64, timeout_ms: i64) -> ReadResult {
+        if self.tls != 0 {
+            return ReadResult::Ok(tls_recv(self.tls, limit));
+        }
+        if timeout_ms > 0 {
+            return tcp_recv_timeout(self.tcp.handle, limit, timeout_ms);
+        }
+        return ReadResult::Ok(tcp_recv(self.tcp.handle, limit));
+    }
+
+    fn wait_read_cancel(&self, token: atomic, wait_ms: i64) -> CancelWait {
+        if self.tls != 0 {
+            return tls_wait_read_cancel(self.tls, token, wait_ms);
+        }
+        return tcp_wait_read_cancel(self.tcp.handle, token, wait_ms);
+    }
+
+    /// The next body bytes under a cancellation token and deadline.
+    pub fn next_cancel(&mut self, token: atomic, timeout_ms: i64) -> string {
+        if self.done { return ""; }
+        if cancel_is_set(token) {
+            self.done = true;
+            self.error = "cancelled";
+            return "";
+        }
+        let started = monotonic_millis();
+        if self.chunked {
+            return self.next_chunked_cancel(token, started, timeout_ms);
+        }
+        return self.next_plain_cancel(token, started, timeout_ms);
+    }
+
+    fn next_plain_cancel(&mut self, token: atomic, started: i64, budget: i64) -> string {
+        while len(self.buffer) == 0 && !self.done {
+            let wait_ms = cancel_slice(started, budget);
+            match self.wait_read_cancel(token, wait_ms) {
+                CancelWait::Ready => {}
+                CancelWait::TimedOut => {
+                    if wait_ms == 0 {
+                        self.done = true;
+                        self.error = "timed out";
+                        return "";
+                    }
+                    continue;
+                }
+                CancelWait::Cancelled => {
+                    self.done = true;
+                    self.error = "cancelled";
+                    return "";
+                }
+                CancelWait::Closed => {
+                    self.done = true;
+                    self.error = "connection closed";
+                    return "";
+                }
+            }
+            match self.recv_chunk(4096, 0) {
+                ReadResult::Ok(chunk) => {
+                    let text = to_string(chunk);
+                    if len(text) == 0 {
+                        self.done = true;
+                    } else {
+                        let merged = slice(self.buffer, 0, len(self.buffer)) + text;
+                        self.buffer = merged;
+                    }
+                }
+                ReadResult::Err(_) => {
+                    self.done = true;
+                    self.error = "read failed";
+                    return "";
+                }
+            }
+        }
+        if len(self.buffer) == 0 {
+            self.done = true;
+            return "";
+        }
+        var take = len(self.buffer);
+        if self.remaining >= 0 && take > self.remaining { take = self.remaining; }
+        let out = slice(self.buffer, 0, take);
+        let rest = slice(self.buffer, take, len(self.buffer));
+        self.buffer = rest;
+        if self.remaining >= 0 {
+            self.remaining = self.remaining - take;
+            if self.remaining == 0 { self.done = true; }
+        }
+        return out;
+    }
+
+    fn recv_more_cancel(&mut self, token: atomic, started: i64, budget: i64, limit: i64, closed_error: &string) -> string {
+        loop {
+            let wait_ms = cancel_slice(started, budget);
+            match self.wait_read_cancel(token, wait_ms) {
+                CancelWait::Ready => { break; }
+                CancelWait::TimedOut => {
+                    if wait_ms == 0 {
+                        self.done = true;
+                        self.error = "timed out";
+                        return "";
+                    }
+                    continue;
+                }
+                CancelWait::Cancelled => {
+                    self.done = true;
+                    self.error = "cancelled";
+                    return "";
+                }
+                CancelWait::Closed => {
+                    self.done = true;
+                    self.error = "connection closed";
+                    return "";
+                }
+            }
+        }
+        match self.recv_chunk(limit, 0) {
+            ReadResult::Ok(chunk) => {
+                let text = to_string(chunk);
+                if len(text) == 0 {
+                    self.done = true;
+                    self.error = slice(closed_error, 0, len(closed_error));
+                }
+                return text;
+            }
+            ReadResult::Err(_) => {
+                self.done = true;
+                self.error = "read failed";
+                return "";
+            }
+        }
+    }
+
+    fn next_chunked_cancel(&mut self, token: atomic, started: i64, budget: i64) -> string {
+        var size = -1;
+        while size < 0 && !self.done {
+            match find(self.buffer, "\r\n") {
+                IntResult::Ok(at) => {
+                    let line = slice(self.buffer, 0, at);
+                    size = parse_hex_size(line);
+                    let rest = slice(self.buffer, at + 2, len(self.buffer));
+                    self.buffer = rest;
+                }
+                IntResult::Err(_) => {
+                    let chunk = self.recv_more_cancel(token, started, budget, 4096, "connection closed inside a chunk header");
+                    if len(chunk) == 0 {
+                        if !self.done { continue; }
+                        return "";
+                    }
+                    let merged = slice(self.buffer, 0, len(self.buffer)) + chunk;
+                    self.buffer = merged;
+                }
+            }
+        }
+        if size < 0 {
+            self.done = true;
+            return "";
+        }
+        if size == 0 {
+            var trailers = 0;
+            while trailers < 100 {
+                match find(self.buffer, "\r\n") {
+                    IntResult::Ok(at) => {
+                        let line = slice(self.buffer, 0, at);
+                        let rest = slice(self.buffer, at + 2, len(self.buffer));
+                        self.buffer = rest;
+                        if len(line) == 0 { break; }
+                        trailers = trailers + 1;
+                    }
+                    IntResult::Err(_) => {
+                        let chunk = self.recv_more_cancel(token, started, budget, 4096, "connection closed inside a chunk trailer");
+                        if len(chunk) == 0 { break; }
+                        let merged = slice(self.buffer, 0, len(self.buffer)) + chunk;
+                        self.buffer = merged;
+                    }
+                }
+            }
+            self.done = true;
+            return "";
+        }
+        while len(self.buffer) < size + 2 && !self.done {
+            let chunk = self.recv_more_cancel(token, started, budget, 4096, "connection closed inside a chunk");
+            if len(chunk) == 0 { return ""; }
+            let merged = slice(self.buffer, 0, len(self.buffer)) + chunk;
+            self.buffer = merged;
+        }
+        if len(self.buffer) < size + 2 {
+            self.done = true;
+            return "";
+        }
+        let out = slice(self.buffer, 0, size);
+        let rest = slice(self.buffer, size + 2, len(self.buffer));
+        self.buffer = rest;
+        return out;
+    }
+}
+
+impl Drop for HttpBody {
+    fn drop(&mut self) {
+        if self.tls != 0 {
+            let _closed = tls_close(self.tls);
+            self.tls = 0;
+        }
+    }
+}
+
+/// The response status code, or 0 when the head could not be read.
+#[stable]
+pub fn http_stream_status(body: &HttpBody) -> i64 {
+    return body.status;
+}
+
+/// The value of a response header (lower-cased name), or the empty string.
+#[stable]
+pub fn http_stream_header(body: &HttpBody, name: &string) -> string {
+    return stream_header_value(body.head, name);
+}
+
+/// The failure text when the stream ended without a body, or the empty
+/// string.
+#[stable]
+pub fn http_stream_error(body: &HttpBody) -> string {
+    return slice(body.error, 0, len(body.error));
+}
+
+/// Whether the body reader has reached a framing boundary, transport error,
+/// or cancellation and will return no further bytes.
+#[stable]
+pub fn http_stream_done(body: &HttpBody) -> bool {
+    return body.done;
+}
+
+/// The next body bytes, decoded from chunked framing when present. An empty
+/// string marks the end of the body.
+#[stable]
+pub fn http_stream_next(body: &mut HttpBody) -> string {
+    if body.done { return ""; }
+    if body.chunked { return stream_next_chunked(body); }
+    return next_plain(body);
+}
+
+/// The next body bytes while observing `token`. A cancellation, deadline or
+/// transport stop leaves the session done and records `"cancelled"`,
+/// `"timed out"` or the framing error in `http_stream_error`.
+#[stable]
+pub fn http_stream_next_cancel(body: &mut HttpBody, token: atomic, timeout_ms: i64) -> string {
+    if body.done { return ""; }
+    if cancel_is_set(token) {
+        body.done = true;
+        body.error = "cancelled";
+        return "";
+    }
+    let started = monotonic_millis();
+    if body.chunked {
+        return next_chunked_cancel(body, token, started, timeout_ms);
+    }
+    return next_plain_cancel(body, token, started, timeout_ms);
+}
+
+/// Set the per-read deadline in milliseconds; 0 restores blocking reads
+/// (TLS body reads are always blocking).
+#[stable]
+pub fn http_stream_set_timeout(body: &mut HttpBody, ms: i64) -> () {
+    body.timeout_ms = ms;
+}
+
+fn cancel_slice(started: i64, budget: i64) -> i64 {
+    if budget < 0 { return 50; }
+    let elapsed = monotonic_millis() - started;
+    let left = budget - elapsed;
+    if left <= 0 { return 0; }
+    if left > 50 { return 50; }
+    return left;
+}
+
+fn body_wait_read(body: &mut HttpBody, token: atomic, wait_ms: i64) -> CancelWait {
+    if body.tls != 0 {
+        return tls_wait_read_cancel(body.tls, token, wait_ms);
+    }
+    return tcp_wait_read_cancel(body.tcp.handle, token, wait_ms);
+}
+
+fn next_plain_cancel(body: &mut HttpBody, token: atomic, started: i64, budget: i64) -> string {
+    while len(body.buffer) == 0 && !body.done {
+        let wait_ms = cancel_slice(started, budget);
+        match body_wait_read(body, token, wait_ms) {
+            CancelWait::Ready => {}
+            CancelWait::TimedOut => {
+                if wait_ms == 0 {
+                    body.done = true;
+                    body.error = "timed out";
+                    return "";
+                }
+                continue;
+            }
+            CancelWait::Cancelled => {
+                body.done = true;
+                body.error = "cancelled";
+                return "";
+            }
+            CancelWait::Closed => {
+                body.done = true;
+                body.error = "connection closed";
+                return "";
+            }
+        }
+        match body.recv_chunk(4096, 0) {
+            ReadResult::Ok(chunk) => {
+                let text = to_string(chunk);
+                if len(text) == 0 {
+                    body.done = true;
+                } else {
+                    let merged = slice(body.buffer, 0, len(body.buffer)) + text;
+                    body.buffer = merged;
+                }
+            }
+            ReadResult::Err(_) => {
+                body.done = true;
+                body.error = "read failed";
+                return "";
+            }
+        }
+    }
+    if len(body.buffer) == 0 {
+        body.done = true;
+        return "";
+    }
+    var take = len(body.buffer);
+    if body.remaining >= 0 && take > body.remaining { take = body.remaining; }
+    let out = slice(body.buffer, 0, take);
+    let rest = slice(body.buffer, take, len(body.buffer));
+    body.buffer = rest;
+    if body.remaining >= 0 {
+        body.remaining = body.remaining - take;
+        if body.remaining == 0 { body.done = true; }
+    }
+    return out;
+}
+
+fn recv_more_cancel(body: &mut HttpBody, token: atomic, started: i64, budget: i64, limit: i64, closed_error: &string) -> string {
+    loop {
+        let wait_ms = cancel_slice(started, budget);
+        match body_wait_read(body, token, wait_ms) {
+            CancelWait::Ready => { break; }
+            CancelWait::TimedOut => {
+                if wait_ms == 0 {
+                    body.done = true;
+                    body.error = "timed out";
+                    return "";
+                }
+                continue;
+            }
+            CancelWait::Cancelled => {
+                body.done = true;
+                body.error = "cancelled";
+                return "";
+            }
+            CancelWait::Closed => {
+                body.done = true;
+                body.error = "connection closed";
+                return "";
+            }
+        }
+    }
+    match body.recv_chunk(limit, 0) {
+        ReadResult::Ok(chunk) => {
+            let text = to_string(chunk);
+            if len(text) == 0 {
+                body.done = true;
+                body.error = slice(closed_error, 0, len(closed_error));
+            }
+            return text;
+        }
+        ReadResult::Err(_) => {
+            body.done = true;
+            body.error = "read failed";
+            return "";
+        }
+    }
+}
+
+fn next_chunked_cancel(body: &mut HttpBody, token: atomic, started: i64, budget: i64) -> string {
+    var size = -1;
+    while size < 0 && !body.done {
+        match find(body.buffer, "\r\n") {
+            IntResult::Ok(at) => {
+                let line = slice(body.buffer, 0, at);
+                size = parse_hex_size(line);
+                let rest = slice(body.buffer, at + 2, len(body.buffer));
+                body.buffer = rest;
+            }
+            IntResult::Err(_) => {
+                let chunk = recv_more_cancel(body, token, started, budget, 4096, "connection closed inside a chunk header");
+                if len(chunk) == 0 {
+                    if !body.done { continue; }
+                    return "";
+                }
+                let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
+                body.buffer = merged;
+            }
+        }
+    }
+    if size < 0 {
+        body.done = true;
+        return "";
+    }
+    if size == 0 {
+        var trailers = 0;
+        while trailers < 100 {
+            match find(body.buffer, "\r\n") {
+                IntResult::Ok(at) => {
+                    let line = slice(body.buffer, 0, at);
+                    let rest = slice(body.buffer, at + 2, len(body.buffer));
+                    body.buffer = rest;
+                    if len(line) == 0 { break; }
+                    trailers = trailers + 1;
+                }
+                IntResult::Err(_) => {
+                    let chunk = recv_more_cancel(body, token, started, budget, 4096, "connection closed inside a chunk trailer");
+                    if len(chunk) == 0 { break; }
+                    let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
+                    body.buffer = merged;
+                }
+            }
+        }
+        body.done = true;
+        return "";
+    }
+    while len(body.buffer) < size + 2 && !body.done {
+        let chunk = recv_more_cancel(body, token, started, budget, 4096, "connection closed inside a chunk");
+        if len(chunk) == 0 { return ""; }
+        let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
+        body.buffer = merged;
+    }
+    if len(body.buffer) < size + 2 {
+        body.done = true;
+        return "";
+    }
+    let out = slice(body.buffer, 0, size);
+    let rest = slice(body.buffer, size + 2, len(body.buffer));
+    body.buffer = rest;
+    return out;
+}
+
+fn next_plain(body: &mut HttpBody) -> string {
+    while len(body.buffer) == 0 && !body.done {
+        match body.recv_chunk(4096, body.timeout_ms) {
+            ReadResult::Ok(chunk) => {
+                let text = to_string(chunk);
+                if len(text) == 0 {
+                    body.done = true;
+                } else {
+                    let merged = slice(body.buffer, 0, len(body.buffer)) + text;
+                    body.buffer = merged;
+                }
+            }
+            ReadResult::Err(_) => {
+                body.done = true;
+                body.error = "timed out";
+            }
+        }
+    }
+    if len(body.buffer) == 0 {
+        body.done = true;
+        return "";
+    }
+    var take = len(body.buffer);
+    if body.remaining >= 0 && take > body.remaining { take = body.remaining; }
+    let out = slice(body.buffer, 0, take);
+    let rest = slice(body.buffer, take, len(body.buffer));
+    body.buffer = rest;
+    if body.remaining >= 0 {
+        body.remaining = body.remaining - take;
+        if body.remaining == 0 { body.done = true; }
+    }
+    return out;
+}
+
+/// Read more body bytes under the session's deadline. An end of stream or a
+/// timeout marks the body done; `closed_error` names the framing context.
+fn recv_more(body: &mut HttpBody, limit: i64, closed_error: &string) -> string {
+    match body.recv_chunk(limit, body.timeout_ms) {
+        ReadResult::Ok(chunk) => {
+            let text = to_string(chunk);
+            if len(text) == 0 {
+                body.done = true;
+                body.error = slice(closed_error, 0, len(closed_error));
+            }
+            return text;
+        }
+        ReadResult::Err(_) => {
+            body.done = true;
+            body.error = "timed out";
+            return "";
+        }
+    }
+}
+
+fn stream_next_chunked(body: &mut HttpBody) -> string {
+    var size = -1;
+    while size < 0 && !body.done {
+        match find(body.buffer, "\r\n") {
+            IntResult::Ok(at) => {
+                let line = slice(body.buffer, 0, at);
+                size = parse_hex_size(line);
+                let rest = slice(body.buffer, at + 2, len(body.buffer));
+                body.buffer = rest;
+            }
+            IntResult::Err(_) => {
+                let chunk = recv_more(body, 4096, "connection closed inside a chunk header");
+                if len(chunk) == 0 { return ""; }
+                let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
+                body.buffer = merged;
+            }
+        }
+    }
+    if size < 0 {
+        body.done = true;
+        return "";
+    }
+    if size == 0 {
+        // The last chunk carries no data; trailers run to a blank line.
+        var trailers = 0;
+        while trailers < 100 {
+            match find(body.buffer, "\r\n") {
+                IntResult::Ok(at) => {
+                    let line = slice(body.buffer, 0, at);
+                    let rest = slice(body.buffer, at + 2, len(body.buffer));
+                    body.buffer = rest;
+                    if len(line) == 0 { break; }
+                    trailers = trailers + 1;
+                }
+                IntResult::Err(_) => {
+                    let chunk = recv_more(body, 4096, "connection closed inside a chunk trailer");
+                    if len(chunk) == 0 { break; }
+                    let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
+                    body.buffer = merged;
+                }
+            }
+        }
+        body.done = true;
+        return "";
+    }
+    while len(body.buffer) < size + 2 && !body.done {
+        let chunk = recv_more(body, 4096, "connection closed inside a chunk");
+        if len(chunk) == 0 { return ""; }
+        let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
+        body.buffer = merged;
+    }
+    if len(body.buffer) < size + 2 {
+        body.done = true;
+        return "";
+    }
+    let out = slice(body.buffer, 0, size);
+    let rest = slice(body.buffer, size + 2, len(body.buffer));
+    body.buffer = rest;
+    return out;
+}
+
+fn parse_hex_size(line: &string) -> i64 {
+    let raw = bytes(line);
+    var value = 0;
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        var digit = -1;
+        if b >= 48 && b <= 57 { digit = b - 48; }
+        else if b >= 65 && b <= 70 { digit = b - 55; }
+        else if b >= 97 && b <= 102 { digit = b - 87; }
+        else { break; }
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    if i == 0 { return -1; }
+    return value;
+}
+
+fn parse_status(head: &string) -> i64 {
+    let first = split(head, "\r\n");
+    if len(first) == 0 { return 0; }
+    let parts = split(first[0], " ");
+    if len(parts) < 2 { return 0; }
+    match parse_int(parts[1]) {
+        IntResult::Ok(code) => { return code; }
+        IntResult::Err(_) => { return 0; }
+    }
+}
+
+fn stream_header_value(head: &string, name: &string) -> string {
+    let raw_lines = split(head, "\r\n");
+    var i = 1;
+    while i < len(raw_lines) {
+        let line = raw_lines[i];
+        match find(line, ":") {
+            IntResult::Ok(at) => {
+                let key = stream_lower_ascii(slice(line, 0, at));
+                if key == name {
+                    return trim(slice(line, at + 1, len(line)));
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+fn stream_lower_ascii(text: &string) -> string {
+    let raw = bytes(text);
+    var out = "";
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b >= 65 && b <= 90 {
+            out += to_string((b + 32) as u32 as char);
+        } else {
+            out += to_string(b as u32 as char);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+// Pure HTTP Basic authentication header helpers (`basic_auth_header`, `basic_auth_parse`).
+
+/// Build a `Basic` Authorization header value from `user` and `secret`.
+#[stable]
+pub fn basic_auth_header(user: &string, secret: &string) -> string {
+    return "Basic " + base64_encode(user + ":" + secret);
+}
+
+/// Decode a `Basic` Authorization header into `"user:secret"`.
+#[stable]
+pub fn basic_auth_parse(header: &string) -> ReadResult {
+    if !starts_with(header, "Basic ") {
+        return ReadResult::Err("invalid basic auth");
+    }
+    return base64_decode(slice(header, 6, len(header)));
+}
+
+// Pure HTTP Cookie header helpers (`cookie_get`, `cookie_build`).
+
+/// Look up `name` in a `Cookie` header value; `Err("not found")` when absent.
+#[stable]
+pub fn cookie_get(header: &string, name: &string) -> ReadResult {
+    let parts = split(header, ";");
+    var i: i64 = 0;
+    while i < len(parts) {
+        let pair = trim(parts[i]);
+        match find(pair, "=") {
+            IntResult::Ok(eq) => {
+                let key = trim(slice(pair, 0, eq));
+                if key == name {
+                    return ReadResult::Ok(to_string(trim(slice(pair, eq + 1, len(pair)))));
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    return ReadResult::Err("not found");
+}
+
+/// Format one `name=value` cookie pair.
+#[stable]
+pub fn cookie_build(name: &string, value: &string) -> string {
+    return to_string(name) + "=" + to_string(value);
+}
+
+// Pure HTTP/1.1 request/response wire formatting and header extraction.
+
+/// Build a minimal HTTP/1.1 request wire message.
+#[stable]
+pub fn http_build_request(method: &string, path: &string, host: &string, body: &string) -> string {
+    var out = to_string(method);
+    out += " ";
+    out += to_string(path);
+    out += " HTTP/1.1\r\nHost: ";
+    out += to_string(host);
+    out += "\r\nConnection: close\r\n\r\n";
+    out += to_string(body);
+    return out;
+}
+
+/// Build an HTTP/1.1 request with extra pre-formatted header lines.
+#[stable]
+pub fn http_build_request_with_headers(method: &string, path: &string, host: &string, headers: &vec[string], body: &string) -> string {
+    var out = to_string(method);
+    out += " ";
+    out += to_string(path);
+    out += " HTTP/1.1\r\nHost: ";
+    out += to_string(host);
+    out += "\r\n";
+    var i: i64 = 0;
+    while i < len(headers) {
+        if len(headers[i]) > 0 {
+            out += to_string(headers[i]);
+            out += "\r\n";
+        }
+        i = i + 1;
+    }
+    out += "Connection: close\r\n\r\n";
+    out += to_string(body);
+    return out;
+}
+
+/// Extract the numeric HTTP status code from the first line (`HTTP/1.1 200 OK`),
+/// returning `-1` on malformed input.
+#[stable]
+pub fn http_status_code(raw: &string) -> i64 {
+    let all = lines(raw);
+    if len(all) == 0 { return -1; }
+    let first = trim(all[0]);
+    let parts = split(first, " ");
+    if len(parts) < 2 { return -1; }
+    match parse_int(parts[1]) {
+        IntResult::Ok(code) => { return code; }
+        IntResult::Err(_) => { return -1; }
+    }
+}
+
+/// Look up a header value by exact name (before the blank line separating body).
+#[stable]
+pub fn http_header_get(raw: &string, header_name: &string) -> ReadResult {
+    let all = lines(raw);
+    let n = len(all);
+    var i: i64 = 1;
+    while i < n {
+        let line = trim(all[i]);
+        if len(line) == 0 {
+            return ReadResult::Err("not found");
+        }
+        match find(line, ":") {
+            IntResult::Ok(colon) => {
+                let k = trim(slice(line, 0, colon));
+                if k == header_name {
+                    return ReadResult::Ok(to_string(trim(slice(line, colon + 1, len(line)))));
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    return ReadResult::Err("not found");
+}
+
+/// Look up a header value by case-insensitive name (HTTP field names are
+/// case-insensitive); returns `Err("not found")` when absent.
+#[stable]
+pub fn http_header_get_ignore_case(raw: &string, header_name: &string) -> ReadResult {
+    let all = lines(raw);
+    let n = len(all);
+    var i: i64 = 1;
+    while i < n {
+        let line = trim(all[i]);
+        if len(line) == 0 {
+            return ReadResult::Err("not found");
+        }
+        match find(line, ":") {
+            IntResult::Ok(colon) => {
+                let k = trim(slice(line, 0, colon));
+                if eq_ignore_ascii_case(k, header_name) {
+                    return ReadResult::Ok(to_string(trim(slice(line, colon + 1, len(line)))));
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    return ReadResult::Err("not found");
+}
+
+// Pure path-pattern matching (`route_match`, `route_param`) with `:name` segments.
+
+/// Whether `path` matches `pattern`; `:name` matches one non-empty segment,
+/// other segments compare literally.
+#[stable]
+pub fn route_match(pattern: &string, path: &string) -> bool {
+    let pattern_parts = split(pattern, "/");
+    let path_parts = split(path, "/");
+    if len(pattern_parts) != len(path_parts) {
+        return false;
+    }
+    var i: i64 = 0;
+    while i < len(pattern_parts) {
+        let expected = pattern_parts[i];
+        if len(expected) > 0 && slice(expected, 0, 1) == ":" {
+            if len(path_parts[i]) == 0 {
+                return false;
+            }
+        } else if expected != path_parts[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Value of `:name` captured by `pattern` for `path`, or `Err("not found")`.
+#[stable]
+pub fn route_param(pattern: &string, path: &string, name: &string) -> ReadResult {
+    if !route_match(pattern, path) {
+        return ReadResult::Err("not found");
+    }
+    let pattern_parts = split(pattern, "/");
+    let path_parts = split(path, "/");
+    let marker = ":" + to_string(name);
+    var i: i64 = 0;
+    while i < len(pattern_parts) {
+        if pattern_parts[i] == marker {
+            return ReadResult::Ok(to_string(path_parts[i]));
+        }
+        i = i + 1;
+    }
+    return ReadResult::Err("not found");
+}
+
+// Server-Sent Events (text/event-stream) line parser.
+//
+// The parser is fed transport chunks in any split; it keeps the incomplete
+// tail between calls and returns the events completed by the current chunk.
+// A blank line dispatches the accumulated event, `:` starts a comment, and
+// the four fields follow the WHATWG rules: repeated `data` lines join with a
+// newline, `event`/`id`/`retry` keep their last value.
+//
+// The transport (TLS + HTTP body streaming) is separate: a caller reads
+// bytes, decodes them as UTF-8 text and passes each piece to `sse_feed`.
+
+/// A parser with no buffered text.
+#[stable]
+pub fn sse_new() -> SseParser {
+    return SseParser { buffer: "", event: "", data: "", id: "", retry: 0 };
+}
+
+/// Feed one transport chunk and return the events it completed.
+#[stable]
+pub fn sse_feed(parser: &mut SseParser, chunk: &string) -> Vec[SseEvent] {
+    let joined = slice(parser.buffer, 0, len(parser.buffer)) + chunk;
+    parser.buffer = joined;
+    var events: Vec[SseEvent] = vec[];
+    let raw = slice(parser.buffer, 0, len(parser.buffer));
+    let parts = split(raw, "\n");
+    // `split` leaves the text after the final newline as the last part. That
+    // part is a complete line only when the buffer ends with a newline; it
+    // is the partial tail otherwise.
+    var complete = len(parts) - 1;
+    if complete < 0 { complete = 0; }
+    var i = 0;
+    while i < complete {
+        if sse_process(parser, parts[i]) {
+            push(events, sse_take(parser));
+        }
+        i = i + 1;
+    }
+    var pending_tail = "";
+    var has_tail = false;
+    if !ends_with(raw, "\n") && len(parts) > 0 {
+        pending_tail = slice(parts[len(parts) - 1], 0, len(parts[len(parts) - 1]));
+        has_tail = true;
+    }
+    if has_tail {
+        parser.buffer = pending_tail;
+    } else {
+        parser.buffer = "";
+    }
+    return events;
+}
+
+/// Dispatch a pending event when the stream ends without a final blank line.
+#[stable]
+pub fn sse_finish(parser: &mut SseParser) -> Vec[SseEvent] {
+    var events: Vec[SseEvent] = vec[];
+    if len(parser.buffer) > 0 {
+        let line = slice(parser.buffer, 0, len(parser.buffer));
+        parser.buffer = "";
+        if sse_process(parser, line) {
+            push(events, sse_take(parser));
+        }
+    }
+    if len(parser.data) > 0 {
+        push(events, sse_take(parser));
+    }
+    return events;
+}
+
+impl SseParser {
+    /// Append raw transport bytes without dispatching events yet.
+    pub fn append(&mut self, chunk: &string) -> () {
+        let joined = slice(self.buffer, 0, len(self.buffer)) + chunk;
+        self.buffer = joined;
+    }
+
+    /// Pull the next complete event from buffered bytes. At end of stream the
+    /// final unterminated line and pending data are dispatched as well.
+    pub fn next_event(&mut self, eof: bool) -> SseEvent {
+        while true {
+            match find(self.buffer, "\n") {
+                IntResult::Ok(at) => {
+                    let line = "" + slice(self.buffer, 0, at);
+                    let rest = "" + slice(self.buffer, at + 1, len(self.buffer));
+                    self.buffer = rest;
+                    if self.process(line) {
+                        return self.take();
+                    }
+                }
+                IntResult::Err(_) => {
+                    if !eof {
+                        return SseEvent { event: "", data: "", id: "", retry: 0 };
+                    }
+                    if len(self.buffer) > 0 {
+                        let line = "" + slice(self.buffer, 0, len(self.buffer));
+                        self.buffer = "";
+                        if self.process(line) {
+                            return self.take();
+                        }
+                    }
+                    if len(self.data) > 0 {
+                        return self.take();
+                    }
+                    return SseEvent { event: "", data: "", id: "", retry: 0 };
+                }
+            }
+        }
+        return SseEvent { event: "", data: "", id: "", retry: 0 };
+    }
+
+    /// Feed one transport chunk and return the events it completed.
+    pub fn feed(&mut self, chunk: &string) -> Vec[SseEvent] {
+        let joined = slice(self.buffer, 0, len(self.buffer)) + chunk;
+        self.buffer = joined;
+        var events: Vec[SseEvent] = vec[];
+        let raw = slice(self.buffer, 0, len(self.buffer));
+        let parts = split(raw, "\n");
+        var complete = len(parts) - 1;
+        if complete < 0 { complete = 0; }
+        var i = 0;
+        while i < complete {
+            if self.process(parts[i]) {
+                push(events, self.take());
+            }
+            i = i + 1;
+        }
+        var pending_tail = "";
+        var has_tail = false;
+        if !ends_with(raw, "\n") && len(parts) > 0 {
+            pending_tail = slice(parts[len(parts) - 1], 0, len(parts[len(parts) - 1]));
+            has_tail = true;
+        }
+        if has_tail {
+            self.buffer = pending_tail;
+        } else {
+            self.buffer = "";
+        }
+        return events;
+    }
+
+    /// Flush a final event at end of stream.
+    pub fn finish(&mut self) -> Vec[SseEvent] {
+        var events: Vec[SseEvent] = vec[];
+        if len(self.buffer) > 0 {
+            let line = slice(self.buffer, 0, len(self.buffer));
+            self.buffer = "";
+            if self.process(line) {
+                push(events, self.take());
+            }
+        }
+        if len(self.data) > 0 {
+            push(events, self.take());
+        }
+        return events;
+    }
+
+    fn process(&mut self, line: &string) -> bool {
+        let line_bytes = bytes(line);
+        var end = len(line_bytes);
+        if end > 0 && line_bytes[end - 1] == 13 {
+            end = end - 1;
+        }
+        if end == 0 {
+            return len(self.data) > 0;
+        }
+        if line_bytes[0] == 58 {
+            return false;
+        }
+        match find(line, ":") {
+            IntResult::Ok(at) => {
+                if at < end {
+                    let name = slice(line, 0, at);
+                    var start = at + 1;
+                    if start < end && line_bytes[start] == 32 { start = start + 1; }
+                    let value = slice(line, start, end);
+                    self.apply(name, value);
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+        return false;
+    }
+
+    fn apply(&mut self, name: &string, value: &string) -> () {
+        if name == "data" {
+            if len(self.data) == 0 {
+                self.data = slice(value, 0, len(value));
+            } else {
+                let joined = slice(self.data, 0, len(self.data)) + "\n" + value;
+                self.data = joined;
+            }
+            return;
+        }
+        if name == "event" {
+            self.event = slice(value, 0, len(value));
+            return;
+        }
+        if name == "id" {
+            self.id = slice(value, 0, len(value));
+            return;
+        }
+        if name == "retry" {
+            match parse_int(value) {
+                IntResult::Ok(ms) => { self.retry = ms; }
+                IntResult::Err(_) => {}
+            }
+        }
+    }
+
+    fn take(&mut self) -> SseEvent {
+        let event = SseEvent {
+            event: slice(self.event, 0, len(self.event)),
+            data: slice(self.data, 0, len(self.data)),
+            id: slice(self.id, 0, len(self.id)),
+            retry: self.retry,
+        };
+        self.event = "";
+        self.data = "";
+        return event;
+    }
+}
+
+#[stable]
+pub fn sse_event_name(event: &SseEvent) -> string {
+    return slice(event.event, 0, len(event.event));
+}
+
+#[stable]
+pub fn sse_event_data(event: &SseEvent) -> string {
+    return slice(event.data, 0, len(event.data));
+}
+
+#[stable]
+pub fn sse_event_id(event: &SseEvent) -> string {
+    return slice(event.id, 0, len(event.id));
+}
+
+#[stable]
+pub fn sse_event_retry(event: &SseEvent) -> i64 {
+    return event.retry;
+}
+
+fn sse_process(parser: &mut SseParser, line: &string) -> bool {
+    let line_bytes = bytes(line);
+    var end = len(line_bytes);
+    if end > 0 && line_bytes[end - 1] == 13 {
+        end = end - 1;
+    }
+    if end == 0 {
+        return len(parser.data) > 0;
+    }
+    if line_bytes[0] == 58 {
+        return false;
+    }
+    match find(line, ":") {
+        IntResult::Ok(at) => {
+            if at < end {
+                let name = slice(line, 0, at);
+                var start = at + 1;
+                if start < end && line_bytes[start] == 32 { start = start + 1; }
+                let value = slice(line, start, end);
+                sse_apply(parser, name, value);
+            }
+        }
+        IntResult::Err(_) => {}
+    }
+    return false;
+}
+
+fn sse_apply(parser: &mut SseParser, name: &string, value: &string) -> () {
+    if name == "data" {
+        if len(parser.data) == 0 {
+            parser.data = slice(value, 0, len(value));
+        } else {
+            let joined = slice(parser.data, 0, len(parser.data)) + "\n" + value;
+            parser.data = joined;
+        }
+        return;
+    }
+    if name == "event" {
+        parser.event = slice(value, 0, len(value));
+        return;
+    }
+    if name == "id" {
+        parser.id = slice(value, 0, len(value));
+        return;
+    }
+    if name == "retry" {
+        match parse_int(value) {
+            IntResult::Ok(ms) => { parser.retry = ms; }
+            IntResult::Err(_) => {}
+        }
+    }
+}
+
+fn sse_take(parser: &mut SseParser) -> SseEvent {
+    let event = SseEvent {
+        event: slice(parser.event, 0, len(parser.event)),
+        data: slice(parser.data, 0, len(parser.data)),
+        id: slice(parser.id, 0, len(parser.id)),
+        retry: parser.retry,
+    };
+    parser.event = "";
+    parser.data = "";
+    return event;
+}
+
+/// Whether the event carries the standard LLM streaming `[DONE]` sentinel.
+#[stable]
+pub fn sse_is_done(ev: &SseEvent) -> bool {
+    return trim(ev.data) == "[DONE]";
+}
+
+/// Parse the event's `data` payload as a JSON document.
+#[stable]
+pub fn sse_event_json(ev: &SseEvent) -> JsonDoc {
+    return json_parse(ev.data);
+}
+
+// Pure HTTP status code classification and canonical reason-phrase lookup.
+
+/// Return the canonical HTTP reason phrase for common status codes.
+#[stable]
+pub fn http_reason_phrase(code: i64) -> string {
+    if code == 200 { return "OK"; }
+    if code == 201 { return "Created"; }
+    if code == 204 { return "No Content"; }
+    if code == 301 { return "Moved Permanently"; }
+    if code == 302 { return "Found"; }
+    if code == 304 { return "Not Modified"; }
+    if code == 400 { return "Bad Request"; }
+    if code == 401 { return "Unauthorized"; }
+    if code == 403 { return "Forbidden"; }
+    if code == 404 { return "Not Found"; }
+    if code == 409 { return "Conflict"; }
+    if code == 429 { return "Too Many Requests"; }
+    if code == 500 { return "Internal Server Error"; }
+    if code == 502 { return "Bad Gateway"; }
+    if code == 503 { return "Service Unavailable"; }
+    return "Unknown";
+}
+
+/// Return `true` if `code` is in `200..299`.
+#[stable]
+pub fn http_is_success(code: i64) -> bool {
+    return code >= 200 && code <= 299;
+}
+
+/// Return `true` if `code` is in `400..499`.
+#[stable]
+pub fn http_is_client_error(code: i64) -> bool {
+    return code >= 400 && code <= 499;
+}
+
+/// Return `true` if `code` is in `500..599`.
+#[stable]
+pub fn http_is_server_error(code: i64) -> bool {
+    return code >= 500 && code <= 599;
+}
+
+/// Return `true` if `code` is in `100..199`.
+#[stable]
+pub fn http_is_informational(code: i64) -> bool {
+    return code >= 100 && code <= 199;
+}
+
+/// Return `true` if `code` is in `300..399`.
+#[stable]
+pub fn http_is_redirect(code: i64) -> bool {
+    return code >= 300 && code <= 399;
+}
+
+/// Return the status class (`code / 100`, e.g. `2` for 200).
+#[stable]
+pub fn http_status_class(code: i64) -> i64 {
+    return code / 100;
+}
+
+#[stable]
+pub fn event_loop_new() -> EventLoop {
+    return EventLoop {
+        tcp_ids: Vec[],
+        tcp_handles: Vec[],
+        tls_ids: Vec[],
+        tls_handles: Vec[],
+        proc_ids: Vec[],
+        proc_handles: Vec[],
+        proc_streams: Vec[],
+        timer_ids: Vec[],
+        timer_deadlines: Vec[],
+        terminal_id: 0,
+        terminal_active: false,
+        terminal_pending: "",
+    };
+}
+
+#[stable]
+pub fn event_loop_add_tcp(el: &mut EventLoop, id: i64, handle: i64) -> () {
+    var i = 0;
+    while i < len(el.tcp_handles) {
+        if el.tcp_handles[i] == 0 {
+            el.tcp_ids[i] = id;
+            el.tcp_handles[i] = handle;
+            return;
+        }
+        i = i + 1;
+    }
+    push(el.tcp_ids, id);
+    push(el.tcp_handles, handle);
+}
+
+/// Register TLS readiness. TLS readiness uses `TcpReady` and `TcpClosed` so
+/// existing exhaustive `LoopEventKind` matches remain source compatible.
+#[stable]
+pub fn event_loop_add_tls(el: &mut EventLoop, id: i64, handle: i64) -> () {
+    var i = 0;
+    while i < len(el.tls_handles) {
+        if el.tls_handles[i] == 0 {
+            el.tls_ids[i] = id;
+            el.tls_handles[i] = handle;
+            return;
+        }
+        i = i + 1;
+    }
+    push(el.tls_ids, id);
+    push(el.tls_handles, handle);
+}
+
+#[stable]
+pub fn event_loop_add_proc(el: &mut EventLoop, id: i64, handle: i64, which: i64) -> () {
+    var i = 0;
+    while i < len(el.proc_handles) {
+        if el.proc_handles[i] == 0 {
+            el.proc_ids[i] = id;
+            el.proc_handles[i] = handle;
+            el.proc_streams[i] = which;
+            return;
+        }
+        i = i + 1;
+    }
+    push(el.proc_ids, id);
+    push(el.proc_handles, handle);
+    push(el.proc_streams, which);
+}
+
+#[stable]
+pub fn event_loop_remove_tcp(el: &mut EventLoop, id: i64) -> () {
+    var i = 0;
+    while i < len(el.tcp_ids) {
+        if el.tcp_ids[i] == id {
+            el.tcp_handles[i] = 0;
+        }
+        i = i + 1;
+    }
+}
+
+#[stable]
+pub fn event_loop_remove_tls(el: &mut EventLoop, id: i64) -> () {
+    var i = 0;
+    while i < len(el.tls_ids) {
+        if el.tls_ids[i] == id {
+            el.tls_handles[i] = 0;
+        }
+        i = i + 1;
+    }
+}
+
+#[stable]
+pub fn event_loop_remove_proc(el: &mut EventLoop, id: i64) -> () {
+    var i = 0;
+    while i < len(el.proc_ids) {
+        if el.proc_ids[i] == id {
+            el.proc_handles[i] = 0;
+        }
+        i = i + 1;
+    }
+}
+
+#[stable]
+pub fn event_loop_add_timer(el: &mut EventLoop, id: i64, delay_ms: i64) -> () {
+    var d = delay_ms;
+    if d < 0 { d = 0; }
+    let deadline = monotonic_millis() + d;
+    var i = 0;
+    while i < len(el.timer_deadlines) {
+        if el.timer_deadlines[i] < 0 {
+            el.timer_ids[i] = id;
+            el.timer_deadlines[i] = deadline;
+            return;
+        }
+        i = i + 1;
+    }
+    push(el.timer_ids, id);
+    push(el.timer_deadlines, deadline);
+}
+
+/// Register standard input as a terminal event source. Polling uses a
+/// non-blocking read and queues the raw bytes for `event_loop_take_terminal_input`.
+#[stable]
+pub fn event_loop_add_terminal(el: &mut EventLoop, id: i64) -> () {
+    el.terminal_id = id;
+    el.terminal_active = true;
+}
+
+#[stable]
+pub fn event_loop_remove_terminal(el: &mut EventLoop) -> () {
+    el.terminal_active = false;
+    el.terminal_id = 0;
+}
+
+/// Queue raw terminal input without reading stdin. This is useful for tests
+/// and for hosts that feed a terminal parser from a muxed channel.
+#[stable]
+pub fn event_loop_offer_terminal_input(el: &mut EventLoop, raw: &string) -> () {
+    if len(raw) > 0 {
+        let copy = "" + slice(raw, 0, len(raw));
+        el.terminal_pending += copy;
+    }
+}
+
+/// Take and clear the raw bytes that caused the last `TerminalReady` event.
+#[stable]
+pub fn event_loop_take_terminal_input(el: &mut EventLoop) -> string {
+    let raw = "" + slice(el.terminal_pending, 0, len(el.terminal_pending));
+    el.terminal_pending = "";
+    return raw;
+}
+
+#[stable]
+pub fn event_loop_clear_timers(el: &mut EventLoop) -> () {
+    var i = 0;
+    while i < len(el.timer_deadlines) {
+        el.timer_deadlines[i] = -1;
+        i = i + 1;
+    }
+}
+
+#[stable]
+pub fn event_loop_active_timers(el: &EventLoop) -> i64 {
+    var count = 0;
+    var i = 0;
+    while i < len(el.timer_deadlines) {
+        if el.timer_deadlines[i] >= 0 {
+            count = count + 1;
+        }
+        i = i + 1;
+    }
+    return count;
+}
+
+/// Allocated registry slots across all source kinds. Reused slots keep this
+/// value bounded during long-lived add/remove churn.
+#[stable]
+pub fn event_loop_slot_count(el: &EventLoop) -> i64 {
+    return len(el.tcp_ids) + len(el.tls_ids) + len(el.proc_ids) + len(el.timer_ids);
+}
+
+#[stable]
+pub fn loop_event_name(kind: LoopEventKind) -> string {
+    match kind {
+        LoopEventKind::None => { return "none"; }
+        LoopEventKind::TcpReady => { return "tcp-ready"; }
+        LoopEventKind::TcpClosed => { return "tcp-closed"; }
+        LoopEventKind::ProcReady => { return "proc-ready"; }
+        LoopEventKind::ProcClosed => { return "proc-closed"; }
+        LoopEventKind::TerminalReady => { return "terminal-ready"; }
+        LoopEventKind::TimerFired => { return "timer"; }
+        LoopEventKind::Cancelled => { return "cancelled"; }
+    }
+}
+
+#[stable]
+pub fn event_loop_poll_once(el: &mut EventLoop, token: atomic) -> LoopEvent {
+    return event_loop_poll(el, token, 0);
+}
+
+#[stable]
+pub fn event_loop_poll(el: &mut EventLoop, token: atomic, timeout_ms: i64) -> LoopEvent {
+    var budget = timeout_ms;
+    if budget < 0 { budget = 0; }
+    let deadline = monotonic_millis() + budget;
+    while true {
+        if cancel_is_set(token) {
+            return LoopEvent { kind: LoopEventKind::Cancelled, id: 0 };
+        }
+        if el.terminal_active {
+            if len(el.terminal_pending) > 0 {
+                return LoopEvent { kind: LoopEventKind::TerminalReady, id: el.terminal_id };
+            }
+            let raw = term_read_key(0);
+            if len(raw) > 0 {
+                el.terminal_pending += raw;
+                return LoopEvent { kind: LoopEventKind::TerminalReady, id: el.terminal_id };
+            }
+        }
+        let now = monotonic_millis();
+        var ti = 0;
+        while ti < len(el.timer_ids) {
+            let td = el.timer_deadlines[ti];
+            if td >= 0 && now >= td {
+                el.timer_deadlines[ti] = -1;
+                return LoopEvent { kind: LoopEventKind::TimerFired, id: el.timer_ids[ti] };
+            }
+            ti = ti + 1;
+        }
+        var si = 0;
+        while si < len(el.tcp_ids) {
+            let h = el.tcp_handles[si];
+            if h > 0 {
+                match tcp_wait_read_cancel(h, token, 0) {
+                    CancelWait::Ready => {
+                        return LoopEvent { kind: LoopEventKind::TcpReady, id: el.tcp_ids[si] };
+                    }
+                    CancelWait::Closed => {
+                        return LoopEvent { kind: LoopEventKind::TcpClosed, id: el.tcp_ids[si] };
+                    }
+                    CancelWait::Cancelled => {
+                        return LoopEvent { kind: LoopEventKind::Cancelled, id: 0 };
+                    }
+                    CancelWait::TimedOut => {}
+                }
+            }
+            si = si + 1;
+        }
+        var tli = 0;
+        while tli < len(el.tls_ids) {
+            let h = el.tls_handles[tli];
+            if h > 0 {
+                match tls_wait_read_cancel(h, token, 0) {
+                    CancelWait::Ready => {
+                        return LoopEvent { kind: LoopEventKind::TcpReady, id: el.tls_ids[tli] };
+                    }
+                    CancelWait::Closed => {
+                        return LoopEvent { kind: LoopEventKind::TcpClosed, id: el.tls_ids[tli] };
+                    }
+                    CancelWait::Cancelled => {
+                        return LoopEvent { kind: LoopEventKind::Cancelled, id: 0 };
+                    }
+                    CancelWait::TimedOut => {}
+                }
+            }
+            tli = tli + 1;
+        }
+        var pi = 0;
+        while pi < len(el.proc_ids) {
+            let h = el.proc_handles[pi];
+            if h > 0 {
+                match proc_wait_read_cancel(h, el.proc_streams[pi], token, 0) {
+                    CancelWait::Ready => {
+                        return LoopEvent { kind: LoopEventKind::ProcReady, id: el.proc_ids[pi] };
+                    }
+                    CancelWait::Closed => {
+                        return LoopEvent { kind: LoopEventKind::ProcClosed, id: el.proc_ids[pi] };
+                    }
+                    CancelWait::Cancelled => {
+                        return LoopEvent { kind: LoopEventKind::Cancelled, id: 0 };
+                    }
+                    CancelWait::TimedOut => {}
+                }
+            }
+            pi = pi + 1;
+        }
+        let after = monotonic_millis();
+        if after >= deadline {
+            return LoopEvent { kind: LoopEventKind::None, id: 0 };
+        }
+        var step = deadline - after;
+        if step > 5 { step = 5; }
+        var wti = 0;
+        while wti < len(el.timer_deadlines) {
+            if el.timer_deadlines[wti] >= 0 {
+                let until = el.timer_deadlines[wti] - now;
+                if until < 0 { step = 0; }
+                else if until < step { step = until; }
+            }
+            wti = wti + 1;
+        }
+        var waited = false;
+        var wsi = 0;
+        while wsi < len(el.tcp_ids) && !waited {
+            if el.tcp_handles[wsi] > 0 {
+                let _w = tcp_wait_read_cancel(el.tcp_handles[wsi], token, step);
+                waited = true;
+            }
+            wsi = wsi + 1;
+        }
+        var wtli = 0;
+        while wtli < len(el.tls_ids) && !waited {
+            if el.tls_handles[wtli] > 0 {
+                let _w = tls_wait_read_cancel(el.tls_handles[wtli], token, step);
+                waited = true;
+            }
+            wtli = wtli + 1;
+        }
+        var wpi = 0;
+        while wpi < len(el.proc_ids) && !waited {
+            if el.proc_handles[wpi] > 0 {
+                let _w = proc_wait_read_cancel(el.proc_handles[wpi], el.proc_streams[wpi], token, step);
+                waited = true;
+            }
+            wpi = wpi + 1;
+        }
+        if !waited && el.terminal_active {
+            let raw = term_read_key(step);
+            if len(raw) > 0 {
+                el.terminal_pending += raw;
+                return LoopEvent { kind: LoopEventKind::TerminalReady, id: el.terminal_id };
+            }
+            waited = true;
+        }
+    }
+    return LoopEvent { kind: LoopEventKind::None, id: 0 };
+}
+
+/// Wait for a raw TCP handle while observing a cancellation token.
+#[stable]
+pub fn tcp_wait_read_cancel(handle: i64, token: atomic, timeout_ms: i64) -> CancelWait {
+    if handle == 0 {
+        return CancelWait::Closed;
+    }
+    if cancel_is_set(token) {
+        return CancelWait::Cancelled;
+    }
+    let started = monotonic_millis();
+    var remaining = timeout_ms;
+    loop {
+        var wait_ms = 50;
+        if remaining >= 0 && remaining < wait_ms {
+            wait_ms = remaining;
+        }
+        if tcp_wait_read(handle, wait_ms) {
+            return CancelWait::Ready;
+        }
+        if cancel_is_set(token) {
+            return CancelWait::Cancelled;
+        }
+        if timeout_ms >= 0 {
+            remaining = timeout_ms - (monotonic_millis() - started);
+            if remaining <= 0 {
+                return CancelWait::TimedOut;
+            }
+        }
+    }
+    return CancelWait::TimedOut;
+}
+
+impl TcpListener {
+    /// The local port the listener is bound to (the ephemeral port when bound
+    /// with 0).
+    pub fn port(&self) -> i64 {
+        return tcp_port(self.handle);
+    }
+    /// Whether a connection is waiting in the backlog; waits up to `ms`
+    /// milliseconds.
+    pub fn wait_read(&self, ms: i64) -> bool {
+        return tcp_wait_read(self.handle, ms);
+    }
+    /// Whether a connection is waiting, observed in cancellable slices.
+    pub fn wait_read_cancel(&self, token: atomic, timeout_ms: i64) -> CancelWait {
+        return tcp_wait_read_cancel(self.handle, token, timeout_ms);
+    }
+    /// Accept one connection within `ms`; Ok carries the new stream handle.
+    pub fn accept_timeout(&self, ms: i64) -> IntResult {
+        return tcp_accept_timeout(self.handle, ms);
+    }
+    /// Bytes already readable in this socket's receive queue (FIONREAD).
+    /// A slow-reader backpressure loop can ask how much is queued before it
+    /// drains; the answer returns to zero once the queue is drained.
+    pub fn recv_queued(&self) -> i64 {
+        return tcp_recv_queued(self.handle);
+    }
+    /// Set or clear nonblocking mode on the listening socket.
+    pub fn set_nonblocking(&self, on: bool) -> () {
+        let _ = tcp_set_nonblocking(self.handle, on);
+    }
+    /// Close the handle now; a later drop is a no-op.
+    pub fn close(&mut self) -> () {
+        let _ = tcp_close(self.handle);
+        self.handle = 0;
+    }
+}
+
+impl Drop for TcpListener {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            let _ = tcp_close(self.handle);
+            self.handle = 0;
+        }
+    }
+}
+
+/// Bind a loopback listener on `port` (0 asks the OS for an ephemeral port);
+/// traps on failure.
+pub fn tcp_bind(port: i64) -> TcpListener {
+    return TcpListener { handle: tcp_listen(port) };
+}
+
+impl TcpStream {
+    /// Send `text` and return the number of bytes written; traps on failure.
+    pub fn send(&self, text: &string) -> i64 {
+        return tcp_send(self.handle, text);
+    }
+    /// Receive up to `limit` bytes, blocking; traps on failure.
+    pub fn recv(&self, limit: i64) -> string {
+        return tcp_recv(self.handle, limit);
+    }
+    /// Receive up to `limit` bytes, waiting at most `ms` milliseconds; the
+    /// recoverable result form.
+    pub fn recv_timeout(&self, limit: i64, ms: i64) -> ReadResult {
+        return tcp_recv_timeout(self.handle, limit, ms);
+    }
+    /// Read exactly `want` bytes, looping over partial reads; an orderly close
+    /// before that many bytes arrive returns what arrived.
+    pub fn recv_exact(&self, want: i64) -> string {
+        return tcp_recv_exact(self.handle, want);
+    }
+    /// Nonblocking receive: Ok(data) (empty at EOF) or Err("would block").
+    pub fn try_recv(&self, limit: i64) -> ReadResult {
+        return tcp_try_recv(self.handle, limit);
+    }
+    /// Whether the stream is readable; waits up to `ms` milliseconds.
+    pub fn wait_read(&self, ms: i64) -> bool {
+        return tcp_wait_read(self.handle, ms);
+    }
+    /// Whether the stream is readable, observed in cancellable slices.
+    pub fn wait_read_cancel(&self, token: atomic, timeout_ms: i64) -> CancelWait {
+        return tcp_wait_read_cancel(self.handle, token, timeout_ms);
+    }
+    /// Set or clear nonblocking mode on the stream.
+    pub fn set_nonblocking(&self, on: bool) -> () {
+        let _ = tcp_set_nonblocking(self.handle, on);
+    }
+    /// Close the handle now; a later drop is a no-op.
+    pub fn close(&mut self) -> () {
+        let _ = tcp_close(self.handle);
+        self.handle = 0;
+    }
+}
+
+impl Drop for TcpStream {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            let _ = tcp_close(self.handle);
+            self.handle = 0;
+        }
+    }
+}
+
+/// A stream value with no handle: `close` and `Drop` are no-ops. The HTTP
+/// transport uses it when the connection is carried by TLS instead.
+#[stable]
+pub fn tcp_closed() -> TcpStream {
+    return TcpStream { handle: 0 };
+}
+
+/// Adopt a handle from `tcp_accept`/`tcp_accept_timeout` as a stream value.
+pub fn tcp_stream_of(handle: i64) -> TcpStream {
+    return TcpStream { handle: handle };
+}
+
+/// Wait for one inbound connection on the listening socket; traps on failure.
+pub fn tcp_accept_one(listener: &TcpListener) -> TcpStream {
+    return TcpStream { handle: tcp_accept(listener.handle) };
+}
+
+/// Open a connection to a dotted-quad IPv4 host (or "localhost"); traps on
+/// failure.
+pub fn tcp_dial(host: &string, port: i64) -> TcpStream {
+    return TcpStream { handle: tcp_connect(host, port) };
+}
+
+/// Append `key=val` (RFC 3986 percent-encoded) to `existing` query string.
+#[stable]
+pub fn query_append(existing: &string, key: &string, value: &string) -> string {
+    var out = to_string(existing);
+    if len(out) > 0 {
+        out += "&";
+    }
+    out += url_encode_component(key);
+    out += "=";
+    out += url_encode_component(value);
+    return out;
+}
+
+/// Attach `query` to `base_url` with `?` (or `&` if `base_url` already has `?`).
+#[stable]
+pub fn url_with_query(base_url: &string, query: &string) -> string {
+    if len(query) == 0 { return to_string(base_url); }
+    var out = to_string(base_url);
+    match find(base_url, "?") {
+        IntResult::Ok(_) => { out += "&"; }
+        IntResult::Err(_) => { out += "?"; }
+    }
+    out += to_string(query);
+    return out;
+}
+
+fn text_before(text: &string, sep: &string) -> string {
+    match find(text, sep) {
+        IntResult::Ok(pos) => { return to_string(slice(text, 0, pos)); }
+        IntResult::Err(_) => { return to_string(text); }
+    }
+}
+
+fn text_after(text: &string, sep: &string) -> string {
+    match find(text, sep) {
+        IntResult::Ok(pos) => { return to_string(slice(text, pos + len(sep), len(text))); }
+        IntResult::Err(_) => { return ""; }
+    }
+}
+
+/// Set `key=value` in `url`: replace the first matching encoded pair, or append
+/// one when absent. The fragment is preserved and `key`/`value` are encoded.
+#[stable]
+pub fn url_query_set(url: &string, key: &string, value: &string) -> string {
+    let without_fragment = text_before(url, "#");
+    var fragment = "";
+    if contains(url, "#") {
+        fragment = "#" + text_after(url, "#");
+    }
+    let prefix = text_before(without_fragment, "?");
+    var query = "";
+    if contains(without_fragment, "?") {
+        query = text_after(without_fragment, "?");
+    }
+    let encoded_key = url_encode_component(key);
+    let encoded_value = url_encode_component(value);
+    let parts = split(query, "&");
+    var out_query = "";
+    var replaced = false;
+    var i: i64 = 0;
+    while i < len(parts) {
+        let pair = parts[i];
+        if len(pair) > 0 {
+            let pair_key = text_before(pair, "=");
+            if len(out_query) > 0 {
+                out_query += "&";
+            }
+            if pair_key == encoded_key {
+                out_query += to_string(encoded_key);
+                out_query += "=";
+                out_query += to_string(encoded_value);
+                replaced = true;
+            } else {
+                out_query += to_string(pair);
+            }
+        }
+        i = i + 1;
+    }
+    if !replaced {
+        if len(out_query) > 0 {
+            out_query += "&";
+        }
+        out_query += to_string(encoded_key);
+        out_query += "=";
+        out_query += to_string(encoded_value);
+    }
+    var out = to_string(prefix);
+    if len(out_query) > 0 {
+        out += "?";
+        out += to_string(out_query);
+    }
+    out += to_string(fragment);
+    return out;
+}
+
+extern "C" fn ae_tls_wait_read_ffi(handle: i64, timeout_ms: i64) -> i64;
+
+/// Wait for plaintext readiness while observing a cancellation token.
+#[stable]
+pub fn tls_wait_read_cancel(handle: i64, token: atomic, timeout_ms: i64) -> CancelWait {
+    if handle == 0 {
+        return CancelWait::Closed;
+    }
+    if cancel_is_set(token) {
+        return CancelWait::Cancelled;
+    }
+    let started = monotonic_millis();
+    var remaining = timeout_ms;
+    loop {
+        var wait_ms = 50;
+        if remaining >= 0 && remaining < wait_ms {
+            wait_ms = remaining;
+        }
+        var ready = 0;
+        unsafe { ready = ae_tls_wait_read_ffi(handle, wait_ms); }
+        if ready == 1 {
+            return CancelWait::Ready;
+        }
+        if ready < 0 {
+            return CancelWait::Closed;
+        }
+        if cancel_is_set(token) {
+            return CancelWait::Cancelled;
+        }
+        if timeout_ms >= 0 {
+            remaining = timeout_ms - (monotonic_millis() - started);
+            if remaining <= 0 {
+                return CancelWait::TimedOut;
+            }
+        }
+    }
+    return CancelWait::TimedOut;
+}
+
+/// Open a TLS connection to `host:port` and complete the handshake.
+#[stable]
+pub fn tls_dial(host: &string, port: i64) -> TlsStream {
+    return TlsStream { handle: tls_connect(host, port) };
+}
+
+fn parse_octet(part: &string) -> IntResult {
+    let raw = bytes(part);
+    if len(raw) == 0 || len(raw) > 3 {
+        return IntResult::Err("invalid IPv4 octet");
+    }
+    var value: i64 = 0;
+    var i: i64 = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b < 48 || b > 57 {
+            return IntResult::Err("invalid IPv4 octet");
+        }
+        value = value * 10 + (b - 48);
+        i = i + 1;
+    }
+    if value > 255 {
+        return IntResult::Err("IPv4 octet out of range");
+    }
+    return IntResult::Ok(value);
+}
+
+/// Parse dotted-quad text into its packed 32-bit integer value.
+#[stable]
+pub fn ipv4_parse(s: &string) -> IntResult {
+    let parts = split(s, ".");
+    if len(parts) != 4 {
+        return IntResult::Err("invalid IPv4 address");
+    }
+    var packed: i64 = 0;
+    var i: i64 = 0;
+    while i < 4 {
+        match parse_octet(parts[i]) {
+            IntResult::Ok(octet) => {
+                packed = packed * 256 + octet;
+            }
+            IntResult::Err(reason) => {
+                return IntResult::Err("" + reason);
+            }
+        }
+        i = i + 1;
+    }
+    return IntResult::Ok(packed);
+}
+
+/// Render a packed 32-bit value as dotted-quad text.
+#[stable]
+pub fn ipv4_format(packed: i64) -> string {
+    let a = (packed / 16777216) % 256;
+    let b = (packed / 65536) % 256;
+    let c = (packed / 256) % 256;
+    let d = packed % 256;
+    return to_string(a) + "." + to_string(b) + "." + to_string(c) + "." + to_string(d);
+}
+
+/// Whether the packed address is in a private range (10/8, 172.16/12, 192.168/16).
+#[stable]
+pub fn ipv4_is_private(packed: i64) -> bool {
+    let a = (packed / 16777216) % 256;
+    let b = (packed / 65536) % 256;
+    if a == 10 {
+        return true;
+    }
+    if a == 172 && b >= 16 && b <= 31 {
+        return true;
+    }
+    return a == 192 && b == 168;
+}
+
+/// Whether the packed address is in 127/8.
+#[stable]
+pub fn ipv4_is_loopback(packed: i64) -> bool {
+    return (packed / 16777216) % 256 == 127;
+}
+
+/// Whether the packed address is in the multicast range 224.0.0.0/4.
+#[stable]
+pub fn ipv4_is_multicast(packed: i64) -> bool {
+    let a = (packed / 16777216) % 256;
+    return a >= 224 && a <= 239;
+}
+
+/// Send a request and read the whole body.
+#[stable]
+pub fn https_request(host: &string, port: i64, method: &string, target: &string, headers: &string, body: &string) -> HttpsResponse {
+    var stream = https_stream_open(host, port, method, target, headers, body);
+    var text = "";
+    while true {
+        let chunk = http_stream_next(&mut stream);
+        if len(chunk) == 0 { break; }
+        text += chunk;
+    }
+    let encoding = http_stream_header(&stream, "content-encoding");
+    if len(encoding) > 0 {
+        text = decode_content(text, encoding);
+    }
+    return HttpsResponse {
+        status: http_stream_status(&stream),
+        body: text,
+        error: http_stream_error(&stream),
+    };
+}
+
+/// GET `target` and buffer the response.
+#[stable]
+pub fn https_get(host: &string, port: i64, target: &string, authorization: &string) -> HttpsResponse {
+    var headers = "Accept-Encoding: gzip, deflate\r\n";
+    if len(authorization) > 0 {
+        headers += "Authorization: " + authorization + "\r\n";
+    }
+    return https_request(host, port, "GET", target, headers, "");
+}
+
+/// POST a JSON body and buffer the response.
+#[stable]
+pub fn https_post_json(host: &string, port: i64, target: &string, authorization: &string, json: &string) -> HttpsResponse {
+    var headers = "Content-Type: application/json\r\nAccept-Encoding: gzip, deflate\r\n";
+    if len(authorization) > 0 {
+        headers += "Authorization: " + authorization + "\r\n";
+    }
+    return https_request(host, port, "POST", target, headers, json);
+}
+
+/// Open a streaming GET for `text/event-stream`, ready for `sse_feed`.
+#[stable]
+pub fn https_sse_open(host: &string, port: i64, target: &string, authorization: &string) -> HttpBody {
+    var headers = "Accept: text/event-stream\r\n";
+    if len(authorization) > 0 {
+        headers += "Authorization: " + authorization + "\r\n";
+    }
+    return https_stream_open(host, port, "GET", target, headers, "");
+}
+
+impl UdpSocket {
+    /// The local port the socket is bound to (the ephemeral port when bound
+    /// with 0).
+    pub fn port(&self) -> i64 {
+        return udp_port(self.handle);
+    }
+    /// Send one datagram to `host:port` and return the bytes written; traps on
+    /// failure.
+    pub fn send_to(&self, host: &string, port: i64, text: &string) -> i64 {
+        return udp_send_to(self.handle, host, port, text);
+    }
+    /// Block for one datagram of up to `limit` bytes; traps on failure. An
+    /// empty datagram is legal.
+    pub fn recv(&self, limit: i64) -> string {
+        return udp_recv_from(self.handle, limit);
+    }
+    /// Ok(datagram) inside the budget, Err("timed out") otherwise.
+    pub fn recv_timeout(&self, limit: i64, ms: i64) -> ReadResult {
+        return udp_recv_timeout(self.handle, limit, ms);
+    }
+    /// Close the handle now; a later drop is a no-op.
+    pub fn close(&mut self) -> () {
+        let _ = tcp_close(self.handle);
+        self.handle = 0;
+    }
+}
+
+impl Drop for UdpSocket {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            let _ = tcp_close(self.handle);
+            self.handle = 0;
+        }
+    }
+}
+
+/// Bind a loopback socket on `port` (0 asks the OS for an ephemeral port);
+/// traps on failure.
+pub fn udp_socket(port: i64) -> UdpSocket {
+    return UdpSocket { handle: udp_bind(port) };
+}
+
+/// ASCII case-insensitive compare of `value` with `wanted`.
+#[stable]
+pub fn encoding_is(value: &string, wanted: &string) -> bool {
+    let raw = bytes(value);
+    let want = bytes(wanted);
+    if len(raw) != len(want) { return false; }
+    var i = 0;
+    while i < len(raw) {
+        var byte = raw[i];
+        if byte >= 65 && byte <= 90 { byte = byte + 32; }
+        if byte != want[i] { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Decode `text` according to a `Content-Encoding` value. A body that fails
+/// to decode is returned unchanged so the caller can inspect it.
+#[stable]
+pub fn decode_content(text: &string, encoding: &string) -> string {
+    let raw = bytes(text);
+    let input = bytes_from_i64_vec(&raw);
+    if encoding_is(encoding, "gzip") || encoding_is(encoding, "x-gzip") {
+        let out = inflate_gzip(&input, 67108864);
+        if out.ok { return bytes_as_text(&out.data); }
+        return slice(text, 0, len(text));
+    }
+    if encoding_is(encoding, "deflate") {
+        let out = inflate_zlib(&input, 67108864);
+        if out.ok { return bytes_as_text(&out.data); }
+        let raw_out = inflate_raw(&input, 67108864);
+        if raw_out.ok { return bytes_as_text(&raw_out.data); }
+    }
+    return slice(text, 0, len(text));
+}
+
+pub fn socket_new(ip: Ipv4Addr, port: i64) -> SocketAddrV4 {
+    return SocketAddrV4 { ip: ip, port: port };
+}
+
+pub fn socket_port(s: SocketAddrV4) -> i64 {
+    return s.port;
+}
+
+pub fn socket_is_privileged(s: SocketAddrV4) -> bool {
+    return s.port > 0 && s.port < 1024;
+}
+
+impl Drop for HttpSession {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            if self.tls {
+                let _closed = tls_close(self.handle);
+            } else {
+                let _closed = tcp_close(self.handle);
+            }
+            self.handle = 0;
+        }
+    }
+}
+impl Drop for HttpPool {
+    fn drop(&mut self) {
+        http_pool_close_all(self);
+    }
+}
+impl TlsStream {
+    /// Whether the session handle is still open.
+    pub fn is_open(&self) -> bool {
+        return self.handle != 0;
+    }
+    /// Wait for plaintext readiness while observing a cancellation token.
+    pub fn wait_read_cancel(&self, token: atomic, timeout_ms: i64) -> CancelWait {
+        return tls_wait_read_cancel(self.handle, token, timeout_ms);
+    }
+    /// Encrypt and send `text`; returns the bytes written.
+    pub fn send(&self, text: &string) -> i64 {
+        return tls_send(self.handle, text);
+    }
+    /// Receive up to `limit` plaintext bytes; an empty string marks the end
+    /// of the stream.
+    pub fn recv(&self, limit: i64) -> string {
+        return tls_recv(self.handle, limit);
+    }
+    /// Close the session now; a later drop is a no-op.
+    pub fn close(&mut self) -> () {
+        let _closed = tls_close(self.handle);
+        self.handle = 0;
+    }
+}
+impl Drop for TlsStream {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            let _closed = tls_close(self.handle);
+            self.handle = 0;
+        }
+    }
+}
+impl HttpsResponse {
+    /// Parse the buffered body as JSON.
+    pub fn json(&self) -> JsonDoc {
+        return json_parse(slice(self.body, 0, len(self.body)));
+    }
+    /// Whether the request completed with a 2xx status.
+    pub fn ok(&self) -> bool {
+        return self.status >= 200 && self.status < 300;
+    }
+}

@@ -1,5 +1,5 @@
-use "../std/std/kv_lines.ae";
-use "../std/std/dotenv.ae";
+use "../std/os/toml.ae";
+use "../std/os/toml.ae";
 
 fn main() {
     var names: Vec[string] = Vec[];

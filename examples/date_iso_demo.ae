@@ -1,4 +1,4 @@
-use "../std/std/date_iso.ae";
+use "../std/os/tool.ae";
 
 fn main() {
     assert(is_leap_year(2024));

@@ -1,4 +1,4 @@
-use "../std/std/template.ae";
+use "../std/core/ops.ae";
 
 fn main() {
     let tpl = "Hello, {{name}}! Welcome to {{lang}} v{{ver}}.";

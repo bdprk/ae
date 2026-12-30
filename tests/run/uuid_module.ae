@@ -1,6 +1,6 @@
 // tests/run/uuid_module.ae
 // Acceptance test for std/core/uuid.ae across pure, --legacy, and --interp.
-use "../../std/core/uuid.ae";
+use "../../std/os/uuid.ae";
 
 fn bool_str(b: bool) -> string {
     if b { return "true"; }

@@ -1,7 +1,7 @@
-use "std/std/mcp.ae";
-use "std/std/json.ae";
-use "std/core/json_value.ae";
-use "std/std/fs.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/json.ae";
+use "../../std/os/json.ae";
+use "../../std/os/fs.ae";
 
 fn is_windows() -> bool {
     match env("OS") {

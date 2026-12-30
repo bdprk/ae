@@ -1,6 +1,6 @@
 // covers: R:stdlib.implemented-surfaces
 // B7: the typed Mutex[T] facade keeps one scalar behind a value + lock handle.
-use "../../std/std/sync/mutex.ae";
+use "../../std/os/sync.ae";
 
 fn bump(m: &Mutex[i64], by: i64) -> i64 {
     let next = mutex_i64_get(m) + by;

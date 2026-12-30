@@ -1,4 +1,4 @@
-use "../std/std/number_base.ae";
+use "../std/core/num.ae";
 
 fn main() {
     assert(i64_to_binary(0) == "0");

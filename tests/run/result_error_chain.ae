@@ -1,4 +1,4 @@
-use "../../std/core/error.ae";
+use "../../std/os/error.ae";
 
 fn parse_value(raw: string) -> Result[i64, string] {
     if raw == "oops" {

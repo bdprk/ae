@@ -1,4 +1,4 @@
-use "../../std/alloc/bridge.ae";
+use "../../std/alloc/allocator.ae";
 
 fn show(v: &vec[string]) {
     for w in v {

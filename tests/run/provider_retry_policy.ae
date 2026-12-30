@@ -1,7 +1,7 @@
-use "std/net/tcp.ae";
-use "std/net/http.ae";
-use "std/std/provider.ae";
-use "std/std/sync/cancel.ae";
+use "../../std/os/net.ae";
+use "../../std/os/net.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/sync.ae";
 
 fn respond_json(conn: &mut TcpStream, status: &string, headers: &string, body: &string) -> () {
     let head = status + "\r\n" + headers + "Content-Length: " + to_string(len(body))

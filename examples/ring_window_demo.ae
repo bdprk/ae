@@ -1,4 +1,4 @@
-use "../std/std/ring_window.ae";
+use "../std/os/tool.ae";
 
 fn main() {
     var xs: Vec[i64] = Vec[];

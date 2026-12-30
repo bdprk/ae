@@ -1,4 +1,4 @@
-use "../std/std/glob_match.ae";
+use "../std/os/tool.ae";
 
 fn main() {
     assert(glob_match("*.ae", "main.ae"));

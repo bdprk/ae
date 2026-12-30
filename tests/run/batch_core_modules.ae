@@ -1,6 +1,6 @@
-use "../../std/core/buffer.ae";
+use "../../std/core/collections.ae";
 use "../../std/core/num.ae";
-use "../../std/core/log.ae";
+use "../../std/core/fmt.ae";
 use "../../std/core/collections.ae";
 
 fn main() {

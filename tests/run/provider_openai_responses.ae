@@ -1,5 +1,5 @@
-use "../../std/std/provider.ae";
-use "../../std/core/json_value.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/json.ae";
 
 fn bool_text(value: bool) -> string {
     if value { return "true"; }

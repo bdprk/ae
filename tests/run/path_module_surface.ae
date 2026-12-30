@@ -1,6 +1,6 @@
 // P4.3 hosted `std/path`: separator-aware inspection and editing. The fixture
 // pins both separator families, the dot-name rule and the component split.
-use "../../std/std/path.ae";
+use "../../std/os/path.ae";
 
 fn body() -> i64 {
     assert(is_absolute("/etc/hosts"));

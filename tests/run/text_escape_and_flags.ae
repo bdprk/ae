@@ -1,9 +1,9 @@
 // tests/run/text_escape_and_flags.ae
 // Acceptance fixture for std/core/{escape,char_escape,flags}.
 
-use "../../std/core/text.ae";
-use "../../std/core/text.ae";
-use "../../std/core/flags.ae";
+use "../../std/core/str.ae";
+use "../../std/core/str.ae";
+use "../../std/core/bits.ae";
 
 fn main() {
     // 1. ascii_needs_escape & ascii_escape_char

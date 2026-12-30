@@ -10,13 +10,13 @@
 //
 // Expected: LAB06_OK.
 
-use "std/net/tcp.ae";
-use "std/net/http.ae";
-use "std/std/mcp.ae";
-use "std/std/agent.ae";
-use "std/std/sync/cancel.ae";
-use "std/core/json_value.ae";
-use "std/std/text.ae";
+use "../../std/os/net.ae";
+use "../../std/os/net.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/sync.ae";
+use "../../std/os/json.ae";
+use "../../std/os/tool.ae";
 
 fn respond_json(conn: &TcpStream, body: &string, extra: &string) -> () {
     let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + extra

@@ -1,7 +1,7 @@
 // std/core/vec_utils.ae: read-only search, query and transform helpers over
 // borrowed vectors. Every result is a plain value, an Option, or a fresh
 // owned vector; the borrowed inputs are never consumed.
-use "std/core/vec_utils.ae";
+use "../../std/core/collections.ae";
 
 fn above_two(n: i64) -> bool { return n > 2; }
 fn above_two_f64(n: f64) -> bool { return n > 2.0; }

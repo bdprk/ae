@@ -1,4 +1,4 @@
-use "../std/std/str.ae";
+use "../std/alloc/string.ae";
 
 fn main() {
     assert(expand_tabs("a\tb", 2) == "a  b");

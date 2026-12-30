@@ -9,9 +9,9 @@
 //
 // Expected: LAB02_OK.
 
-use "std/std/provider.ae";
-use "std/std/agent.ae";
-use "std/core/json_value.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/tool.ae";
+use "../../std/os/json.ae";
 
 fn dump(event: &ProviderEvent) -> () {
     let kind = provider_event_kind_name(event);

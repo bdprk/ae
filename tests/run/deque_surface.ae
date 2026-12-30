@@ -1,7 +1,7 @@
 // tests/run/deque_surface.ae
 // S4.2: the generic Deque[T] surface over the language vector: push at both
 // ends, pop at both ends, length and emptiness; i64 and string elements.
-use "../../std/alloc/deque.ae";
+use "../../std/alloc/set.ae";
 
 fn main() {
     var d: Vec[i64] = deque_new[i64]();
