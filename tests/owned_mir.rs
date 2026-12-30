@@ -1051,6 +1051,67 @@ fn trait_impl_must_belong_to_the_trait_or_type_module() {
 }
 
 #[test]
+fn owned_vectors_infer_elements_and_preserve_reads() {
+    let bodies = compile(
+        r#"
+        fn values() -> Vec[i64] { return vec[3, 7, 11]; }
+        fn main() {
+            let empty: Vec[i64] = vec[];
+            print(len(empty));
+            let data = values();
+            print(data[1]);
+            print(data[0] + data[2]);
+            print(len(data));
+            let nested: Vec[Vec[i64]] = vec[vec[], vec[1]];
+            print(len(nested));
+        }
+    "#,
+    );
+    verify_main_output("vectors", &bodies, "0\n7\n14\n3\n2\n");
+}
+
+#[test]
+fn owned_vectors_push_borrows_the_target_and_moves_the_value() {
+    let bodies = compile(
+        r#"
+        fn main() {
+            var data: Vec[i64] = vec[];
+            push(data, 4);
+            push(data, data[0] + 3);
+            print(data[1]);
+            var names: Vec[string] = vec[];
+            let name = "owned" + "!";
+            push(names, name);
+            print(len(names));
+        }
+    "#,
+    );
+    verify_main_output("vector_push", &bodies, "7\n1\n");
+    for source in [
+        "let a = vec[1]; push(a, 2);",
+        "var a = vec[1]; push(a, false);",
+        r#"var a: Vec[string] = vec[]; let s = "a" + "b"; push(a, s); print(s);"#,
+    ] {
+        let src = format!("fn main() {{ {source} }}");
+        assert!(
+            compile_owned_source("bad.ae", &src, None).is_err(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn owned_vectors_reject_ambiguous_or_inconsistent_elements() {
+    for expr in ["vec[]", "vec[1, true]", "vec[false, 2]", "vec[1][true]"] {
+        let src = format!("fn main() {{ let bad = {expr}; }}");
+        assert!(
+            compile_owned_source("bad.ae", &src, None).is_err(),
+            "{expr}"
+        );
+    }
+}
+
+#[test]
 fn owned_text_builtins_read_strings_and_views_across_backends() {
     let bodies = compile(
         r#"

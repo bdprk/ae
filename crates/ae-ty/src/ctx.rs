@@ -132,6 +132,20 @@ impl TyCtx {
         self.intern(OrthoTyKind::Slice(mutability, inner))
     }
 
+    pub fn mk_vector(&mut self, element: TyId) -> TyId {
+        self.mk_adt(DefId::VECTOR, vec![element])
+    }
+
+    pub fn vector_element(&self, ty: TyId) -> Option<TyId> {
+        let OrthoTyKind::Adt(DefId::VECTOR, args) = self.kind(ty) else {
+            return None;
+        };
+        match self.list(args) {
+            [element] => Some(*element),
+            _ => None,
+        }
+    }
+
     pub fn mk_adt(&mut self, def: DefId, args: Vec<TyId>) -> TyId {
         let list = self.intern_list(args);
         self.intern(OrthoTyKind::Adt(def, list))

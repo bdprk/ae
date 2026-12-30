@@ -120,6 +120,9 @@ impl<'a> Records<'a> {
     }
 
     pub(super) fn nominal(&self, module: &OwnedHirModule, name: &str) -> Option<DefId> {
+        if matches!(name, "Vec" | "vec") && !module.visible.contains_key(name) {
+            return Some(DefId::VECTOR);
+        }
         let builtin = if module.result_alias(name).is_some() {
             "Result"
         } else {
@@ -240,6 +243,13 @@ impl<'a> Records<'a> {
                     }
                     tasks.push(Task::Apply(decl, parts.len()));
                     tasks.extend(parts.into_iter().rev().map(|t| Task::Resolve(t, scope)));
+                }
+                Task::Apply(DefId::VECTOR, count) => {
+                    if count != 1 {
+                        return Err("Vec expects one element type".into());
+                    }
+                    let element = values.pop().ok_or("missing vector element type")?;
+                    values.push(ctx.mk_vector(element));
                 }
                 Task::Apply(def, count) => {
                     let (name, params) = if let Some(d) = self.enums.get(&def) {

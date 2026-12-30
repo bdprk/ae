@@ -169,6 +169,7 @@ pub enum Value {
     Qualified(String, String),
     Borrow(bool, Box<Expr>),
     Array(Vec<Expr>),
+    Vector(Vec<Expr>),
     Index(Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>),
 }
@@ -219,6 +220,12 @@ fn expr(src: &str, e: &Expression) -> Result<Expr, String> {
         E::ScalarCast { base, target } => {
             Value::Cast(Box::new(expr(src, base)?), src[target.clone()].to_owned())
         }
+        E::Vector(items) => Value::Vector(
+            items
+                .iter()
+                .map(|item| expr(src, item))
+                .collect::<Result<_, _>>()?,
+        ),
         E::Array(items) => Value::Array(
             items
                 .iter()

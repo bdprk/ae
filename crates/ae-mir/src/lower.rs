@@ -17,6 +17,10 @@ fn concrete(program: &ThirProgram, id: TyId) -> Result<TyKind, String> {
     Ok(match ctx.kind(id) {
         T::Int(i) => TyKind::Int(i),
         T::Float(f) => TyKind::Float(f),
+        T::Adt(ae_ty::DefId::VECTOR, _) => {
+            let element = ctx.vector_element(id).ok_or("invalid vector type")?;
+            TyKind::Vector(element.0 as usize)
+        }
         T::Adt(..) if program.enums.contains_key(&id) => TyKind::Enum("Enum", id.0 as usize),
         T::Adt(..) => TyKind::Struct(id.0 as usize),
         T::Ref(ae_ty::TyMut::Not, inner) if matches!(ctx.kind(inner), T::Adt(..)) => {
@@ -404,6 +408,10 @@ pub fn lower_thir(program: &ThirProgram) -> Result<crate::MirProgram, String> {
         }
     }
     for i in 0..ctx.len() {
+        if let Some(element) = ctx.vector_element(TyId(i as u32)) {
+            meta.vector_elems
+                .insert(element.0 as usize, concrete(program, element)?);
+        }
         if let T::FnPtr(id) = ctx.kind(TyId(i as u32)) {
             let sig = ctx.sig(id);
             let params = ctx

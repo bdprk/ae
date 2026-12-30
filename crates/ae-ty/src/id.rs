@@ -6,6 +6,9 @@
 pub struct DefId(pub u32);
 
 impl DefId {
+    /// Nominal identity of the built-in vector, outside source DefId ranges.
+    pub const VECTOR: Self = Self(u32::MAX);
+
     /// Preserve the runtime ABI's FNV-1a mapping, disjoint from source ids.
     pub fn runtime(name: &str) -> Self {
         let mut hash = 0x811c_9dc5u32;

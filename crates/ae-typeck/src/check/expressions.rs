@@ -38,6 +38,21 @@ impl Checker<'_> {
                 }
             }
             V::Struct(target, fields) => self.record(target, fields, expected)?,
+            V::Vector(items) => {
+                let mut element = expected.and_then(|t| self.ctx.vector_element(t));
+                let mut args = Vec::with_capacity(items.len());
+                for item in items {
+                    let value = self.expr_with_expected(item, element)?;
+                    element = Some(value.ty);
+                    args.push(value);
+                }
+                let element = element.ok_or("cannot infer element type of an empty vector")?;
+                if matches!(self.ctx.kind(element), T::Ref(..) | T::Unit) {
+                    return Err("vector elements must be storable values".into());
+                }
+                let ty = self.ctx.mk_vector(element);
+                (ty, self.runtime_call("vec_new", args, ty, &span))
+            }
             V::Array(items) => {
                 let values = items
                     .iter()
@@ -60,13 +75,22 @@ impl Checker<'_> {
             }
             V::Index(base, index) => {
                 let base = Box::new(self.expr(base)?);
-                let T::Array(element, _) = self.ctx.kind(base.ty) else {
-                    return Err("indexing requires an array".into());
-                };
                 let index = Box::new(self.expr(index)?);
                 let integer = self.ctx.intern(T::Int(IntTy::I64));
                 self.expect(integer, &index)?;
-                (element, K::Index { base, index })
+                if let Some(element) = self.ctx.vector_element(base.ty) {
+                    if scalar(self.ctx.kind(element)).is_none() {
+                        return Err("indexing an owned vector element requires a view".into());
+                    }
+                    (
+                        element,
+                        self.runtime_call("vec_index", vec![*base, *index], element, &span),
+                    )
+                } else if let T::Array(element, _) = self.ctx.kind(base.ty) {
+                    (element, K::Index { base, index })
+                } else {
+                    return Err("indexing requires an array or vector".into());
+                }
             }
             V::Borrow(mutable, target) => {
                 let mode = if *mutable {

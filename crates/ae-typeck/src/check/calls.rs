@@ -162,6 +162,29 @@ impl Checker<'_> {
             _ => {}
         }
         if let V::Name(name) = &f.kind
+            && name == "push"
+            && !self.locals.contains_key(name)
+            && !self.module.visible.contains_key(name)
+        {
+            let [target, value] = values else {
+                return Err("push expects a vector and a value".into());
+            };
+            let target = self.expr(target)?;
+            let element = self
+                .ctx
+                .vector_element(target.ty)
+                .ok_or("push expects a vector")?;
+            if !self.writable(&target) {
+                return Err("push requires a mutable vector".into());
+            }
+            let value = self.expr_with_expected(value, Some(element))?;
+            let unit = self.ctx.intern(T::Unit);
+            return Ok((
+                unit,
+                self.runtime_call("vec_push", vec![target, value], unit, span),
+            ));
+        }
+        if let V::Name(name) = &f.kind
             && !self.locals.contains_key(name)
             && !self.module.visible.contains_key(name)
             && let Some(call) = self.text_builtin(name, values, span)?
@@ -258,7 +281,7 @@ impl Checker<'_> {
                 return Err("len expects one argument".into());
             };
             let array = self.expr(array)?;
-            if self.string_like(array.ty) {
+            if self.string_like(array.ty) || self.ctx.vector_element(array.ty).is_some() {
                 let ty = self.ctx.intern(T::Int(IntTy::I64));
                 return Ok((
                     ty,

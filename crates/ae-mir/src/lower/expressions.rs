@@ -181,16 +181,24 @@ impl<'a> Lower<'a> {
             }
             K::Call { callee, args } => {
                 let func = self.operand(callee)?;
-                let view = matches!(callee.kind, K::Global(id) if self.body.meta.intrinsics.get(&id).is_some_and(|name| name == "string_view"));
-                let borrowed = matches!(callee.kind, K::Global(id)
-                    if self.body.meta.intrinsics.get(&id).is_some_and(|name| matches!(name.as_str(), "print" | "str_eq" | "str_ne" | "slice_view")));
+                let intrinsic = match callee.kind {
+                    K::Global(id) => self.body.meta.intrinsics.get(&id).map(String::as_str),
+                    _ => None,
+                };
+                let view = intrinsic == Some("string_view");
+                let borrowed = matches!(
+                    intrinsic,
+                    Some("print" | "str_eq" | "str_ne" | "slice_view" | "vec_index")
+                );
+                let push = intrinsic == Some("vec_push");
                 let mark = self.cleanups.len();
                 let args = args
                     .iter()
-                    .map(|v| {
+                    .enumerate()
+                    .map(|(i, v)| {
                         // string_view may refer to an owned temporary. Its
                         // owner must survive until the enclosing call returns.
-                        if borrowed || view {
+                        if borrowed || view || (push && i == 0) {
                             self.operand(v)
                         } else {
                             self.moving(v)
