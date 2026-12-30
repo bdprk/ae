@@ -347,14 +347,7 @@ fn walk_expr(
         }
         Expr::Binary(a, _, b, ..)
         | Expr::StrEq(a, b, _)
-        | Expr::Contains(a, b, ..)
-        | Expr::Split(a, b, ..)
-        | Expr::Slice(a, b, ..)
-        | Expr::StartsWith(a, b)
-        | Expr::EndsWith(a, b)
-        | Expr::CountLinesWith(a, b, ..)
-        | Expr::Utf8Prefix(a, b, ..)
-        | Expr::Find(a, b, ..) => {
+        | Expr::Split(a, b, ..) => {
             walk_expr(a, used, mutated);
             walk_expr(b, used, mutated);
         }
@@ -367,9 +360,6 @@ fn walk_expr(
         | Expr::Not(a)
         | Expr::Len(a, ..)
         | Expr::Bytes(a, ..)
-        | Expr::Trim(a, ..)
-        | Expr::Lines(a, ..)
-        | Expr::Utf8Len(a, ..)
         | Expr::ToString(a, ..)
         | Expr::BoolToString(a, ..)
         | Expr::FloatToString(a, ..)
@@ -395,18 +385,7 @@ fn walk_expr(
                 walk_expr(b, used, mutated);
             }
         }
-        Expr::StrReplace(s, from, to, ..) => {
-            walk_expr(s, used, mutated);
-            walk_expr(from, used, mutated);
-            walk_expr(to, used, mutated);
-        }
-        Expr::StrRepeat(s, n, ..) => {
-            walk_expr(s, used, mutated);
-            walk_expr(n, used, mutated);
-        }
-        Expr::ParseInt(a, ..)
-        | Expr::ParseF64(a, ..)
-        | Expr::ToI64(a, ..) => walk_expr(a, used, mutated),
+        Expr::ToI64(a, ..) => walk_expr(a, used, mutated),
         // A spawn reads its callable and its capture slots (the slots move
         // into the thread — ADR-0214), so a nested spawn captures what its
         // slots and callable read.

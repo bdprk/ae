@@ -287,15 +287,10 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
         | Expr::Neg(a, ..)
         | Expr::Not(a)
         | Expr::Bytes(a, ..)
-        | Expr::Trim(a, ..)
-        | Expr::Lines(a, ..)
-        | Expr::Utf8Len(a, ..)
         | Expr::ToString(a, ..)
         | Expr::BoolToString(a, ..)
         | Expr::FloatToString(a, ..)
         | Expr::ToF64(a, ..)
-        | Expr::ParseInt(a, ..)
-        | Expr::ParseF64(a, ..)
         | Expr::ToI64(a, ..) => walk_expr(a, moved),
         Expr::Tokens(id, _, sep, ..) => {
             let base = moved.read(*id);
@@ -306,14 +301,7 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
             first.or(walk_expr(arg, moved))
         }),
         Expr::StrEq(a, b, _)
-        | Expr::Contains(a, b, ..)
-        | Expr::Split(a, b, ..)
-        | Expr::Slice(a, b, ..)
-        | Expr::StartsWith(a, b)
-        | Expr::EndsWith(a, b)
-        | Expr::CountLinesWith(a, b, ..)
-        | Expr::Find(a, b, ..)
-        | Expr::Utf8Prefix(a, b, ..) => {
+        | Expr::Split(a, b, ..) => {
             let left = walk_expr(a, moved);
             let right = walk_expr(b, moved);
             left.or(right)
@@ -356,23 +344,6 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
             if let Some(b) = b
                 && let Some(found) = walk_expr(b, moved)
             {
-                violation = Some(found);
-            }
-            violation
-        }
-        Expr::StrReplace(s, from, to, ..) => {
-            let mut violation = walk_expr(s, moved);
-            if let Some(found) = walk_expr(from, moved) {
-                violation = Some(found);
-            }
-            if let Some(found) = walk_expr(to, moved) {
-                violation = Some(found);
-            }
-            violation
-        }
-        Expr::StrRepeat(s, n, ..) => {
-            let mut violation = walk_expr(s, moved);
-            if let Some(found) = walk_expr(n, moved) {
                 violation = Some(found);
             }
             violation

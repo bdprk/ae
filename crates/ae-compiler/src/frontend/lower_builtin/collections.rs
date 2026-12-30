@@ -11,6 +11,7 @@ impl<'a> Parser<'a> {
         column: usize,
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
+        let runtime = |op, args, ty| (Expr::RuntimeCall(op, args, ty, line, column), ty);
         let result: Result<(Expr, Type), ae_span::Diagnostic> = match name {
                 "len" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -80,10 +81,10 @@ impl<'a> Parser<'a> {
                         // would read a released buffer. `slice(s, 0, len(s))`
                         // is the copying conversion (the slice borrows its
                         // operand), so `to_string(s)` leaves `s` owned.
-                        Type::String => Expr::Slice(
-                            Box::new(value.clone()),
-                            Box::new(Expr::Number(0)),
-                            Box::new(Expr::Len(Box::new(value), line, column)),
+                        Type::String => Expr::RuntimeCall(
+                            "slice",
+                            vec![value.clone(), Expr::Number(0), Expr::Len(Box::new(value), line, column)],
+                            Type::String,
                             line,
                             column,
                         ),
@@ -115,7 +116,7 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("trim expects a string or string view argument"));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((Expr::Trim(Box::new(value), line, column), Type::String))
+                    Ok(runtime("trim", vec![value], Type::String))
                 }
                 "replace" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 3)?;
@@ -136,7 +137,7 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("replace expects a string or string view argument"));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((Expr::StrReplace(Box::new(first), Box::new(second), Box::new(third), line, column), Type::String))
+                    Ok(runtime("replace", vec![first, second, third], Type::String))
                 }
                 "repeat" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -153,7 +154,7 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("repeat expects an i64 count"));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((Expr::StrRepeat(Box::new(first), Box::new(second), line, column), Type::String))
+                    Ok(runtime("repeat", vec![first, second], Type::String))
                 }
                 "slice" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 3)?;
@@ -176,7 +177,7 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("slice end must be i64"));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((Expr::Slice(Box::new(first), Box::new(from), Box::new(to), line, column), Type::String))
+                    Ok(runtime("slice", vec![first, from, to], Type::String))
                 }
                 "split" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -211,12 +212,12 @@ impl<'a> Parser<'a> {
                         return Err(self.fail(&format!("{name} expects a string or string view pattern")));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    let value = match name {
-                        "contains" => Expr::Contains(Box::new(first), Box::new(second), line, column),
-                        "starts_with" => Expr::StartsWith(Box::new(first), Box::new(second)),
-                        _ => Expr::EndsWith(Box::new(first), Box::new(second)),
+                    let op = match name {
+                        "contains" => "contains",
+                        "starts_with" => "starts_with",
+                        _ => "ends_with",
                     };
-                    Ok((value, Type::Bool))
+                    Ok(runtime(op, vec![first, second], Type::Bool))
                 }
                 "map_new" | "f64map_new" | "strmap_new" | "imap_new" | "istrmap_new" | "imapf_new" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 0)?;

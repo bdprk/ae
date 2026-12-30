@@ -257,7 +257,7 @@ impl<'a> Parser<'a> {
                 }
                 let ty = self.prelude_type("IntResult");
                 self.seek_scalar_offset(expression.range.end);
-                Ok((Expr::ParseInt(Box::new(value), ty, line, column), ty))
+                Ok(runtime("parse_int", vec![value], ty))
             }
             "parse_f64" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -268,10 +268,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("parse_f64 expects a string or string view"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::ParseF64(Box::new(value), line, column),
-                    Type::Float(FloatTy::F64),
-                ))
+                Ok(runtime("parse_f64", vec![value], Type::Float(FloatTy::F64)))
             }
             "find" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -288,10 +285,7 @@ impl<'a> Parser<'a> {
                 }
                 let ty = self.prelude_type("IntResult");
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::Find(Box::new(doc), Box::new(needle), ty, line, column),
-                    ty,
-                ))
+                Ok(runtime("find", vec![doc, needle], ty))
             }
             "json_get" | "json_int" | "json_bool" | "json_len" | "json_has" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 2)?;

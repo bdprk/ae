@@ -18,6 +18,7 @@ impl<'a> Parser<'a> {
         (|| -> Result<(Expr, Type), ae_span::Diagnostic> {
             self.seek_scalar_offset(callee.range.start);
             let (line, column) = self.position();
+            let runtime = |op, args, ty| (Expr::RuntimeCall(op, args, ty, line, column), ty);
             if !matches!(
                 name,
                 "utf8_len"
@@ -76,10 +77,7 @@ impl<'a> Parser<'a> {
                     }
                     if name == "utf8_len" {
                         self.seek_scalar_offset(expression.range.end);
-                        return Ok((
-                            Expr::Utf8Len(Box::new(text), line, column),
-                            Type::Int(IntTy::I64),
-                        ));
+                        return Ok(runtime("utf8_len", vec![text], Type::Int(IntTy::I64)));
                     }
                     let (count, count_ty) =
                         self.lower_scalar_body_expression(&arguments[1], slots)?;
@@ -88,10 +86,7 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("utf8_prefix expects an i64 character count"));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((
-                        Expr::Utf8Prefix(Box::new(text), Box::new(count), line, column),
-                        Type::String,
-                    ))
+                    Ok(runtime("utf8_prefix", vec![text, count], Type::String))
                 }
                 "count_lines_with" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -110,10 +105,7 @@ impl<'a> Parser<'a> {
                         );
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((
-                        Expr::CountLinesWith(Box::new(text), Box::new(pattern), line, column),
-                        Type::Int(IntTy::I64),
-                    ))
+                    Ok(runtime("count_lines_with", vec![text, pattern], Type::Int(IntTy::I64)))
                 }
                 "run_command" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -170,7 +162,7 @@ impl<'a> Parser<'a> {
                     }
                     self.seek_scalar_offset(expression.range.end);
                     let ty = Type::Vector(self.tables.ctx.intern_vector_elem(Type::String));
-                    Ok((Expr::Lines(Box::new(text), line, column), ty))
+                    Ok(runtime("lines", vec![text], ty))
                 }
                 "join" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;

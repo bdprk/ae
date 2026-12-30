@@ -212,9 +212,9 @@ fn expr_type_name(expr: &Expr) -> &'static str {
         Expr::Unit => "()",
         Expr::BoolLit(..)
         | Expr::StrEq(..)
-        | Expr::Contains(..)
-        | Expr::StartsWith(..)
-        | Expr::EndsWith(..) => "bool",
+        | Expr::RuntimeCall(_, _, Type::Bool, ..) => "bool",
+        Expr::RuntimeCall(_, _, Type::Int(IntTy::I64), ..) => "i64",
+        Expr::RuntimeCall(_, _, Type::Float(FloatTy::F64), ..) => "f64",
         _ => "owned",
     }
 }

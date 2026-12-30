@@ -5681,6 +5681,17 @@ fn queued_byte_query_preserves_the_runtime_call_location() {
 }
 
 #[test]
+fn closure_captures_slice_end_argument() {
+    let output = execute(r#"fn main() {
+        let stop = 3;
+        let get = || -> string { return slice("abcdef", 1, stop); };
+        print(get());
+    }"#);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), "bc\n");
+}
+
+#[test]
 fn closure_captures_pointer_offset_count() {
     let dir = unique_temp_dir("closure_pointer_count");
     let source = dir.join("capture.ae");

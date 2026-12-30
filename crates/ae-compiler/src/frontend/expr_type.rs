@@ -82,10 +82,10 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         Expr::SliceIndex(_, _, _, _, elem) => *elem,
         Expr::StrVecIndex(..) => Type::StrView,
         Expr::Binary(_, _, _, _, _, ty) => *ty,
-        Expr::FloatLit(..) | Expr::ToF64(..) | Expr::ParseF64(..) => Type::Float(FloatTy::F64),
+        Expr::FloatLit(..) | Expr::ToF64(..) => Type::Float(FloatTy::F64),
         Expr::CharLit(..) => Type::Char,
         Expr::Unit => Type::Unit,
-        Expr::BoolLit(..) | Expr::StrEq(..) | Expr::Contains(..) => Type::Bool,
+        Expr::BoolLit(..) | Expr::StrEq(..) => Type::Bool,
         Expr::Variable(_, ty, ..) | Expr::Field(_, _, ty) | Expr::VecLit(_, ty, ..) => *ty,
         Expr::StructLit(sid, _) => Type::Struct(*sid),
         Expr::EnumLit(name, layout, ..) => Type::Enum(name, *layout),
@@ -96,12 +96,9 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         // catch-all (a string literal bound to `v0 (i64)` misleads).
         Expr::StrLit(..)
         | Expr::Join(..)
-        | Expr::Trim(..)
-        | Expr::Slice(..)
         | Expr::FloatToString(..)
         | Expr::BoolToString(..)
-        | Expr::ToString(..)
-        | Expr::Utf8Prefix(..) => Type::String,
+        | Expr::ToString(..) => Type::String,
         Expr::Bytes(..) => vector_type(ctx, Type::Int(IntTy::I64), false),
         Expr::Neg(value, ..) => expr_type(value, ctx),
         Expr::ClosureLit(id) => Type::Closure(*id),
@@ -109,7 +106,7 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         Expr::MapHas(..) | Expr::MapRemove(..) => Type::Bool,
         Expr::SliceView(..) => Type::StrView,
         Expr::Tokens(..) => Type::Tokens,
-        Expr::Split(..) | Expr::Lines(..) | Expr::StrVecNew(..) => {
+        Expr::Split(..) | Expr::StrVecNew(..) => {
             vector_type(ctx, Type::String, false)
         }
         // keys(m) keeps the map's key kind: string or i64.
@@ -129,11 +126,7 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         // i64.
         Expr::MathCall(..) => Type::Float(FloatTy::F64),
         Expr::IntMathCall(..) => Type::Int(IntTy::I64),
-        Expr::StrReplace(..) => Type::String,
-        Expr::StrRepeat(..) => Type::String,
-        Expr::Not(..)
-        | Expr::StartsWith(..)
-        | Expr::EndsWith(..) => Type::Bool,
+        Expr::Not(..) => Type::Bool,
         // M2.12 slice 2: the address takes the pointee's pointer shape; a
         // deref yields the pointee. A borrow of an aggregate keeps its
         // dedicated view type: `&vec`/`&struct` are `VectorRef`/`StructRef`,
@@ -210,10 +203,8 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         Expr::PtrIsNull(_) => Type::Bool,
         // Result-returning built-ins carry their result type; the printed
         // temp names the enum the program must match on.
-        Expr::ParseInt(_, ty, ..)
-        | Expr::RunCommand(_, _, ty, ..)
-        | Expr::MapGet(_, _, ty, ..)
-        | Expr::Find(_, _, ty, ..) => *ty,
+        Expr::RunCommand(_, _, ty, ..)
+        | Expr::MapGet(_, _, ty, ..) => *ty,
         // to_i64 is fallible: its type is the IntResult enum the parser
         // attached, not a plain i64.
         Expr::ToI64(_, ty, ..) => *ty,
@@ -225,7 +216,6 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
                 Type::Int(IntTy::I64)
             }
         }
-        Expr::CountLinesWith(..) | Expr::Utf8Len(..) => Type::Int(IntTy::I64),
         Expr::RuntimeCall(_, _, ty, ..) => *ty,
     }
 }

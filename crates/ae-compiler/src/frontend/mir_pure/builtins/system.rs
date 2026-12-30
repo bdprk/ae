@@ -10,18 +10,6 @@ impl PureMirBuilder<'_> {
                 *name,
                 args.iter().map(|arg| self.lower_operand(arg)).collect(),
             ),
-            Expr::Contains(h, n, ..) => {
-                let h_op = self.lower_operand(h);
-                let n_op = self.lower_operand(n);
-                ("contains", vec![h_op, n_op])
-            }
-            Expr::Slice(b, s, e, line, column) => {
-                let b_op = self.lower_operand(b);
-                let s_op = self.lower_operand(s);
-                let e_op = self.lower_operand(e);
-                self.pending_span = Some(self.span_at(*line, *column));
-                ("slice", vec![b_op, s_op, e_op])
-            }
             Expr::FloatToString(e, ..) => ("float_to_string", vec![self.lower_operand(e)]),
             Expr::ToString(e, ..) | Expr::BoolToString(e, ..) => ("to_string", vec![self.lower_operand(e)]),
             Expr::StrEq(a, b, negated) => {
@@ -61,40 +49,6 @@ impl PureMirBuilder<'_> {
                     "run_command",
                     vec![prog_op, Operand::Copy(Place::from_local(local))],
                 )
-            }
-            Expr::Lines(e, ..) => ("lines", vec![self.lower_operand(e)]),
-            Expr::CountLinesWith(t, p, ..) => {
-                let t_op = self.lower_operand(t);
-                let p_op = self.lower_operand(p);
-                ("count_lines_with", vec![t_op, p_op])
-            }
-            Expr::ParseInt(t, ..) => ("parse_int", vec![self.lower_operand(t)]),
-            Expr::ParseF64(t, ..) => ("parse_f64", vec![self.lower_operand(t)]),
-            Expr::Utf8Len(e, ..) => ("utf8_len", vec![self.lower_operand(e)]),
-            Expr::Utf8Prefix(e, n, line, column) => {
-                let e_op = self.lower_operand(e);
-                let n_op = self.lower_operand(n);
-                // A negative count is a runtime failure; it reports the call
-                // site, so the runtime's "character index out of bounds"
-                // carries the same line:column the interpreter reports.
-                self.pending_span = Some(self.span_at(*line, *column));
-                ("utf8_prefix", vec![e_op, n_op])
-            }
-            Expr::Trim(e, ..) => ("trim", vec![self.lower_operand(e)]),
-            Expr::StartsWith(a, b) => {
-                let a_op = self.lower_operand(a);
-                let b_op = self.lower_operand(b);
-                ("starts_with", vec![a_op, b_op])
-            }
-            Expr::EndsWith(a, b) => {
-                let a_op = self.lower_operand(a);
-                let b_op = self.lower_operand(b);
-                ("ends_with", vec![a_op, b_op])
-            }
-            Expr::Find(t, p, ..) => {
-                let t_op = self.lower_operand(t);
-                let p_op = self.lower_operand(p);
-                ("find", vec![t_op, p_op])
             }
             Expr::StrVecNew(..) => ("strvec_new", Vec::new()),
             Expr::F64VecNew(..) => ("f64vec_new", Vec::new()),

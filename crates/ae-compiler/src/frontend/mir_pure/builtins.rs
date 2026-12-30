@@ -16,8 +16,7 @@ impl PureMirBuilder<'_> {
         // after the arms build the operands, because materializing an
         // argument temporary would otherwise consume it.
         let call_span = match expr {
-            Expr::RuntimeCall(_, _, _, line, column)
-            | Expr::ParseF64(_, line, column) => Some((*line, *column)),
+            Expr::RuntimeCall(_, _, _, line, column) => Some((*line, *column)),
             _ => None,
         };
         let result = match expr {
@@ -130,24 +129,6 @@ impl PureMirBuilder<'_> {
                 // line:column the interpreter reports.
                 self.pending_span = Some(self.span_at(*line, *column));
                 ("split", vec![b, s])
-            }
-            Expr::StrReplace(s, from, to, line, column) => {
-                let s_op = self.lower_operand(s);
-                let from_op = self.lower_operand(from);
-                let to_op = self.lower_operand(to);
-                // An empty needle is a runtime failure; it reports the call
-                // site, so the runtime's "empty separator" carries the same
-                // line:column the interpreter reports.
-                self.pending_span = Some(self.span_at(*line, *column));
-                ("replace", vec![s_op, from_op, to_op])
-            }
-            Expr::StrRepeat(s, n, line, column) => {
-                let s_op = self.lower_operand(s);
-                let n_op = self.lower_operand(n);
-                // A negative count is a runtime failure; it reports the call
-                // site.
-                self.pending_span = Some(self.span_at(*line, *column));
-                ("repeat", vec![s_op, n_op])
             }
             Expr::Bytes(e, ..) => ("bytes", vec![self.lower_operand(e)]),
             _ => self.lower_system_args(expr),
