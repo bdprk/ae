@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "note": "Phase 5.1 std convergence plan: each group merges its members into the target module. Every removed member keeps a compatibility row in spec/std-path-map.txt.",
+  "groups": [
+    { "layer": "core", "target": "arena.ae", "members": ["arena_budget.ae", "arena_freelist.ae", "arena_guard.ae", "arena_layout.ae", "arena_mark.ae", "arena_recycle.ae", "arena_slab.ae"] },
+    { "layer": "core", "target": "bits.ae", "members": ["bitwise.ae", "bit_reader.ae", "bitset.ae", "clz_ctz.ae", "byte_tag.ae"] },
+    { "layer": "core", "target": "hash.ae", "members": ["hash_combine.ae", "hash_mask.ae", "hash_chain.ae", "hash_tombstone.ae", "murmur3.ae", "fnv1a.ae", "bloom.ae", "bloom_filter.ae", "load_factor.ae", "probe.ae"] },
+    { "layer": "core", "target": "crc.ae", "members": ["crc8.ae", "crc16.ae", "checksum.ae"] },
+    { "layer": "core", "target": "text.ae", "members": ["ascii.ae", "ascii_case.ae", "ascii_table.ae", "char_escape.ae", "char_predicate.ae", "escape.ae", "utf8.ae", "strview.ae", "hex.ae", "hex_printer.ae", "base64.ae"] },
+    { "layer": "core", "target": "num.ae", "members": ["math.ae", "num.ae", "fixed_point.ae", "rational.ae", "saturating.ae", "wrapping_math.ae", "int_formatter.ae", "exponential_decay.ae", "percentile.ae", "stats.ae", "ops.ae", "cmp.ae", "order.ae", "convert.ae"] },
+    { "layer": "core", "target": "collections.ae", "members": ["list.ae", "deque.ae", "queue.ae", "ring.ae", "stack.ae", "slice.ae", "iter.ae", "search.ae", "sort.ae", "tuple.ae", "priority.ae", "priority_queue.ae", "interval.ae", "segment_tree.ae", "fenwick.ae", "sparse_table.ae", "disjoint_set.ae", "trie.ae", "graph.ae", "matrix.ae"] },
+    { "layer": "core", "target": "cell.ae", "members": ["ref.ae", "clone.ae", "cow_state.ae", "rc_header.ae", "uninit_guard.ae", "cell.ae"] },
+    { "layer": "core", "target": "error.ae", "members": ["error_chain.ae", "status.ae"] },
+    { "layer": "core", "target": "endian.ae", "members": ["endian_safe.ae"] },
+    { "layer": "net", "target": "http.ae", "members": ["http_keepalive.ae", "http_pool.ae", "http_stream.ae"] },
+    { "layer": "alloc", "target": "containers.ae", "members": ["vector.ae", "map.ae", "table.ae"] }
+  ]
+}

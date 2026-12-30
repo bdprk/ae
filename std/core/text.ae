@@ -1,0 +1,278 @@
+// std/core/text.ae
+// Consolidated from: strview.ae, ascii_table.ae, hex_printer.ae, char_escape.ae, escape.ae, char_predicate.ae, hex.ae, ascii_case.ae, base64.ae, ascii.ae
+// String slice view state primitives for ae core.
+// ASCII character classification lookup table state primitives for ae core.
+// 2-digit byte to hexadecimal ASCII code writer primitive for ae core.
+// Standard escape sequence character decoding primitives for lexers.
+// ASCII & control character escaping primitives for string printers.
+// Identifier character predicate lookup state primitives for ae core.
+// Core Hexadecimal Conversion Primitives (M1.4 / M3.3)
+// Case-insensitive ASCII string slice comparison state primitives for ae core.
+// Core Base64 Encoding Helpers (M1.4 / M3.3)
+// Core ASCII Classification Primitives (M1.4)
+
+pub struct StrView {
+    start: i64,
+    len: i64,
+}
+
+pub struct HexByte2 {
+    h0: i64,
+    h1: i64,
+}
+
+pub fn strview_new(start: i64, total_len: i64) -> StrView {
+    var valid_start = start;
+    if valid_start < 0 {
+        valid_start = 0;
+    }
+    var valid_len = total_len;
+    if valid_len < 0 {
+        valid_len = 0;
+    }
+    return StrView {
+        start: valid_start,
+        len: valid_len,
+    };
+}
+
+pub fn strview_start(v: StrView) -> i64 {
+    return v.start;
+}
+
+pub fn strview_len(v: StrView) -> i64 {
+    return v.len;
+}
+
+pub fn strview_is_empty(v: StrView) -> bool {
+    return v.len == 0;
+}
+
+pub fn strview_subview(v: StrView, offset: i64, sub_len: i64) -> StrView {
+    if offset < 0 || offset > v.len {
+        return StrView { start: v.start, len: 0 };
+    }
+    var actual_len = sub_len;
+    if actual_len < 0 || offset + actual_len > v.len {
+        actual_len = v.len - offset;
+    }
+    return StrView {
+        start: v.start + offset,
+        len: actual_len,
+    };
+}
+
+pub fn ascii_to_uppercase(c: i64) -> i64 {
+    if c >= 97 && c <= 122 {
+        return c - 32;
+    }
+    return c;
+}
+
+pub fn ascii_to_lowercase(c: i64) -> i64 {
+    if c >= 65 && c <= 90 {
+        return c + 32;
+    }
+    return c;
+}
+
+pub fn ascii_is_hex_digit(c: i64) -> bool {
+    if c >= 48 && c <= 57 {
+        return true;
+    }
+    if c >= 65 && c <= 70 {
+        return true;
+    }
+    if c >= 97 && c <= 102 {
+        return true;
+    }
+    return false;
+}
+
+pub fn ascii_hex_to_val(c: i64) -> i64 {
+    if c >= 48 && c <= 57 {
+        return c - 48;
+    }
+    if c >= 65 && c <= 70 {
+        return c - 65 + 10;
+    }
+    if c >= 97 && c <= 102 {
+        return c - 97 + 10;
+    }
+    return -1;
+}
+
+pub fn hex_byte2_new(b: i64) -> HexByte2 {
+    let high = (b / 16) % 16;
+    let low = b % 16;
+
+    var c0 = high + 48;
+    if high >= 10 {
+        c0 = high - 10 + 97; // 'a'..'f'
+    }
+
+    var c1 = low + 48;
+    if low >= 10 {
+        c1 = low - 10 + 97;
+    }
+
+    return HexByte2 {
+        h0: c0,
+        h1: c1,
+    };
+}
+
+pub fn hex_byte2_h0(hb: HexByte2) -> i64 {
+    return hb.h0;
+}
+
+pub fn hex_byte2_h1(hb: HexByte2) -> i64 {
+    return hb.h1;
+}
+
+pub fn escape_char_to_byte(c: i64) -> i64 {
+    // 'n' (110) -> '\n' (10)
+    if c == 110 {
+        return 10;
+    }
+    // 'r' (114) -> '\r' (13)
+    if c == 114 {
+        return 13;
+    }
+    // 't' (116) -> '\t' (9)
+    if c == 116 {
+        return 9;
+    }
+    // '\\' (92) -> '\\' (92)
+    if c == 92 {
+        return 92;
+    }
+    // '"' (34) -> '"' (34)
+    if c == 34 {
+        return 34;
+    }
+    // '0' (48) -> '\0' (0)
+    if c == 48 {
+        return 0;
+    }
+    return -1;
+}
+
+pub fn is_valid_escape_char(c: i64) -> bool {
+    return escape_char_to_byte(c) >= 0;
+}
+
+pub fn ascii_needs_escape(b: i64) -> bool {
+    // Escapes: \n (10), \r (13), \t (9), \" (34), \\ (92), or control chars (< 32)
+    if b < 32 {
+        return true;
+    }
+    if b == 34 || b == 92 {
+        return true;
+    }
+    return false;
+}
+
+pub fn ascii_escape_char(b: i64) -> i64 {
+    if b == 10 {
+        return 110; // 'n'
+    }
+    if b == 13 {
+        return 114; // 'r'
+    }
+    if b == 9 {
+        return 116; // 't'
+    }
+    if b == 34 {
+        return 34; // '"'
+    }
+    if b == 92 {
+        return 92; // '\'
+    }
+    return 0;
+}
+
+pub fn is_ident_start(c: i64) -> bool {
+    // [a-zA-Z_] : 'A'..'Z' is 65..90, 'a'..'z' is 97..122, '_' is 95
+    if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 {
+        return true;
+    }
+    return false;
+}
+
+pub fn is_ident_continue(c: i64) -> bool {
+    // [a-zA-Z0-9_] : '0'..'9' is 48..57
+    if is_ident_start(c) || (c >= 48 && c <= 57) {
+        return true;
+    }
+    return false;
+}
+
+pub fn is_hex_prefix(c0: i64, c1: i64) -> bool {
+    // "0x" or "0X": c0 == 48 and (c1 == 120 or c1 == 88)
+    return c0 == 48 && (c1 == 120 || c1 == 88);
+}
+
+pub fn hex_encoded_len(raw_len: i64) -> i64 {
+    return raw_len * 2;
+}
+
+pub fn hex_digit_val(b: i64) -> i64 {
+    if b >= 48 && b <= 57 {
+        return b - 48; // '0'..'9'
+    }
+    if b >= 97 && b <= 102 {
+        return b - 97 + 10; // 'a'..'f'
+    }
+    if b >= 65 && b <= 70 {
+        return b - 65 + 10; // 'A'..'F'
+    }
+    return -1;
+}
+
+pub fn hex_is_valid_digit(b: i64) -> bool {
+    return hex_digit_val(b) >= 0;
+}
+
+pub fn ascii_char_eq_ignore_case(a: i64, b: i64) -> bool {
+    let lower_a = ascii_to_lowercase(a);
+    let lower_b = ascii_to_lowercase(b);
+    return lower_a == lower_b;
+}
+
+pub fn ascii_compare_char(a: i64, b: i64) -> i64 {
+    let lower_a = ascii_to_lowercase(a);
+    let lower_b = ascii_to_lowercase(b);
+    if lower_a < lower_b {
+        return -1;
+    }
+    if lower_a > lower_b {
+        return 1;
+    }
+    return 0;
+}
+
+pub fn base64_encoded_len(unencoded_len: i64) -> i64 {
+    let blocks = (unencoded_len + 2) / 3;
+    return blocks * 4;
+}
+
+pub fn base64_is_valid_char(b: i64) -> bool {
+    // A-Z, a-z, 0-9, +, /
+    if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) {
+        return true;
+    }
+    return b == 43 || b == 47 || b == 61; // '+', '/', '='
+}
+
+pub fn ascii_is_digit(b: i64) -> bool {
+    return b >= 48 && b <= 57; // '0'..'9'
+}
+
+pub fn ascii_is_alpha(b: i64) -> bool {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122); // 'A'..'Z' or 'a'..'z'
+}
+
+pub fn ascii_is_whitespace(b: i64) -> bool {
+    return b == 32 || b == 9 || b == 10 || b == 13; // ' ', '\t', '\n', '\r'
+}

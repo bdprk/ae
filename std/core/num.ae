@@ -1,9 +1,503 @@
 // std/core/num.ae
+// Consolidated from: math.ae, num.ae, fixed_point.ae, rational.ae, saturating.ae, wrapping_math.ae, int_formatter.ae, exponential_decay.ae, percentile.ae, stats.ae, ops.ae, cmp.ae, order.ae, convert.ae
+// Core Mathematical & Algorithmic Primitives (M1.4)
 // Core Numeric and Signedness Traits (M1.4 / M1.7)
+// Q16.16 fixed-point arithmetic primitives for deterministic computation.
+// Exact reduced rational arithmetic with GCD normalization and positive denominator invariant.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+// Saturating arithmetic primitives preventing overflow wrap-around.
+// Explicit wrapping arithmetic primitives with positive upper bound modulo.
+// Fast integer to ASCII digit buffer writer primitives for ae core.
+// Exponential decay moving average (EMA) integer estimation primitives for ae core.
+// Integer percentile and rank estimation primitives for telemetry latency.
+// Pure descriptive statistics over &Vec[f64].
+// Zero OS or allocation-crate dependencies.
+// Core Overloadable Traits (M1.7)
+// Core Eq, PartialEq, and Ord Traits (M1.7)
+// Core Total Ordering Enumeration (M1.4 / M1.7)
+// Core Conversion and Identity Traits (M1.4 / M1.7)
 
 pub trait SignedMagnitude {
     fn magnitude(x: T) -> T;
     fn sign_indicator(x: T) -> i64;
+}
+
+pub struct Fixed16 {
+    raw: i64,
+}
+
+/// Exact reduced rational number `num / den` with `den > 0`.
+pub struct Rational {
+    num: i64,
+    den: i64,
+}
+
+pub struct DigitBuffer4 {
+    d0: i64,
+    d1: i64,
+    d2: i64,
+    d3: i64,
+    len: i64,
+}
+
+pub struct EmaEstimator {
+    value: i64,
+    alpha_percent: i64,
+}
+
+pub trait Plus {
+    fn plus(a: T, b: T) -> T;
+}
+
+pub trait Minus {
+    fn minus(a: T, b: T) -> T;
+}
+
+pub trait Times {
+    fn times(a: T, b: T) -> T;
+}
+
+pub trait PartialEq {
+    fn eq(a: T, b: T) -> bool;
+}
+
+pub trait Eq {
+    fn assert_eq(a: T, b: T) -> bool;
+}
+
+pub enum Ordering {
+    Less,
+    Equal,
+    Greater,
+}
+
+pub trait IntoI64 {
+    fn into_i64(x: T) -> i64;
+}
+
+pub fn math_max(a: i64, b: i64) -> i64 {
+    if a > b {
+        return a;
+    }
+    return b;
+}
+
+pub fn math_min(a: i64, b: i64) -> i64 {
+    if a < b {
+        return a;
+    }
+    return b;
+}
+
+pub fn math_clamp(val: i64, low: i64, high: i64) -> i64 {
+    if val < low {
+        return low;
+    }
+    if val > high {
+        return high;
+    }
+    return val;
+}
+
+pub fn fixed16_from_int(val: i64) -> Fixed16 {
+    return Fixed16 {
+        raw: val * 65536,
+    };
+}
+
+pub fn fixed16_to_int(f: Fixed16) -> i64 {
+    return f.raw / 65536;
+}
+
+pub fn fixed16_add(a: Fixed16, b: Fixed16) -> Fixed16 {
+    return Fixed16 {
+        raw: a.raw + b.raw,
+    };
+}
+
+pub fn fixed16_sub(a: Fixed16, b: Fixed16) -> Fixed16 {
+    return Fixed16 {
+        raw: a.raw - b.raw,
+    };
+}
+
+pub fn fixed16_mul(a: Fixed16, b: Fixed16) -> Fixed16 {
+    // raw = (a.raw * b.raw) / 65536
+    let product = a.raw * b.raw;
+    return Fixed16 {
+        raw: product / 65536,
+    };
+}
+
+fn rational_abs_i64(x: i64) -> i64 {
+    if x < 0 {
+        return -x;
+    }
+    return x;
+}
+
+fn gcd_i64(a: i64, b: i64) -> i64 {
+    var x = rational_abs_i64(a);
+    var y = rational_abs_i64(b);
+    while y != 0 {
+        let t = x % y;
+        x = y;
+        y = t;
+    }
+    if x == 0 {
+        return 1;
+    }
+    return x;
+}
+
+/// Construct a reduced `Rational` from `num` and `den` (`den != 0`).
+pub fn rat_new(num: i64, den: i64) -> Rational {
+    assert(den != 0);
+    if num == 0 {
+        return Rational { num: 0, den: 1 };
+    }
+    var n = num;
+    var d = den;
+    if d < 0 {
+        n = -n;
+        d = -d;
+    }
+    let g = gcd_i64(n, d);
+    return Rational { num: n / g, den: d / g };
+}
+
+/// Construct a `Rational` representing the integer `n / 1`.
+pub fn rat_from_int(n: i64) -> Rational {
+    return Rational { num: n, den: 1 };
+}
+
+/// Return the numerator of `r`.
+pub fn rat_num(r: &Rational) -> i64 {
+    return r.num;
+}
+
+/// Return the positive denominator of `r`.
+pub fn rat_den(r: &Rational) -> i64 {
+    return r.den;
+}
+
+/// Return the negation `-r`.
+pub fn rat_neg(r: &Rational) -> Rational {
+    return Rational { num: -r.num, den: r.den };
+}
+
+/// Return the reduced sum `a + b`.
+pub fn rat_add(a: &Rational, b: &Rational) -> Rational {
+    let g = gcd_i64(a.den, b.den);
+    let da = a.den / g;
+    let db = b.den / g;
+    let num = a.num * db + b.num * da;
+    let den = da * b.den;
+    return rat_new(num, den);
+}
+
+/// Return the reduced difference `a - b`.
+pub fn rat_sub(a: &Rational, b: &Rational) -> Rational {
+    let neg_b = rat_neg(b);
+    return rat_add(a, &neg_b);
+}
+
+/// Return the reduced product `a * b`.
+pub fn rat_mul(a: &Rational, b: &Rational) -> Rational {
+    let g1 = gcd_i64(a.num, b.den);
+    let g2 = gcd_i64(b.num, a.den);
+    let num = (a.num / g1) * (b.num / g2);
+    let den = (a.den / g2) * (b.den / g1);
+    return rat_new(num, den);
+}
+
+/// Return the reduced quotient `a / b` (`b != 0`).
+pub fn rat_div(a: &Rational, b: &Rational) -> Rational {
+    assert(b.num != 0);
+    var num = b.den;
+    var den = b.num;
+    if den < 0 {
+        num = -num;
+        den = -den;
+    }
+    let inv = Rational { num: num, den: den };
+    return rat_mul(a, &inv);
+}
+
+/// Compare `a` and `b`, returning `-1` if `a < b`, `0` if `a == b`, or `1` if `a > b`.
+pub fn rat_cmp(a: &Rational, b: &Rational) -> i64 {
+    let lhs = a.num * b.den;
+    let rhs = b.num * a.den;
+    if lhs < rhs {
+        return -1;
+    }
+    if lhs > rhs {
+        return 1;
+    }
+    return 0;
+}
+
+/// Return `true` if `a` and `b` represent the same rational value.
+pub fn rat_eq(a: &Rational, b: &Rational) -> bool {
+    return a.num == b.num && a.den == b.den;
+}
+
+pub fn saturating_add_i64(a: i64, b: i64, max_limit: i64) -> i64 {
+    let sum = a + b;
+    if sum > max_limit {
+        return max_limit;
+    }
+    return sum;
+}
+
+pub fn saturating_sub_i64(a: i64, b: i64, min_limit: i64) -> i64 {
+    let diff = a - b;
+    if diff < min_limit {
+        return min_limit;
+    }
+    return diff;
+}
+
+pub fn wrapping_add_bound(a: i64, b: i64, bound: i64) -> i64 {
+    if bound <= 0 {
+        return 0;
+    }
+    return (a + b) % bound;
+}
+
+pub fn wrapping_sub_bound(a: i64, b: i64, bound: i64) -> i64 {
+    if bound <= 0 {
+        return 0;
+    }
+    let diff = (a - b) % bound;
+    if diff < 0 {
+        return diff + bound;
+    }
+    return diff;
+}
+
+pub fn wrapping_mul_bound(a: i64, b: i64, bound: i64) -> i64 {
+    if bound <= 0 {
+        return 0;
+    }
+    // Modulo arithmetic
+    return (a % bound * (b % bound)) % bound;
+}
+
+pub fn digit_buffer4_from_u16(val: i64) -> DigitBuffer4 {
+    var v = val;
+    if v < 0 {
+        v = 0;
+    }
+    if v > 9999 {
+        v = 9999;
+    }
+
+    let d3 = (v % 10) + 48;
+    let d2 = ((v / 10) % 10) + 48;
+    let d1 = ((v / 100) % 10) + 48;
+    let d0 = ((v / 1000) % 10) + 48;
+
+    var actual_len = 1;
+    if v >= 1000 {
+        actual_len = 4;
+    } else if v >= 100 {
+        actual_len = 3;
+    } else if v >= 10 {
+        actual_len = 2;
+    }
+
+    return DigitBuffer4 {
+        d0: d0,
+        d1: d1,
+        d2: d2,
+        d3: d3,
+        len: actual_len,
+    };
+}
+
+pub fn digit_buffer4_len(b: DigitBuffer4) -> i64 {
+    return b.len;
+}
+
+pub fn digit_buffer4_d3(b: DigitBuffer4) -> i64 {
+    return b.d3;
+}
+
+pub fn ema_new(alpha_percent: i64) -> EmaEstimator {
+    var a = alpha_percent;
+    if a < 1 {
+        a = 1;
+    }
+    if a > 100 {
+        a = 100;
+    }
+    return EmaEstimator {
+        value: 0,
+        alpha_percent: a,
+    };
+}
+
+pub fn ema_value(e: EmaEstimator) -> i64 {
+    return e.value;
+}
+
+pub fn ema_update(e: EmaEstimator, sample: i64) -> EmaEstimator {
+    if e.value == 0 {
+        return EmaEstimator {
+            value: sample,
+            alpha_percent: e.alpha_percent,
+        };
+    }
+    // EMA = (sample * alpha + current * (100 - alpha)) / 100
+    let a = e.alpha_percent;
+    let next_val = (sample * a + e.value * (100 - a)) / 100;
+    return EmaEstimator {
+        value: next_val,
+        alpha_percent: a,
+    };
+}
+
+pub fn calculate_p50_i64(p0: i64, p100: i64) -> i64 {
+    return p0 + (p100 - p0) / 2;
+}
+
+pub fn calculate_p99_i64(p0: i64, p100: i64) -> i64 {
+    // 99% of range
+    return p0 + ((p100 - p0) * 99) / 100;
+}
+
+pub fn latency_is_sla_breached(latency_ms: i64, sla_limit_ms: i64) -> bool {
+    return latency_ms > sla_limit_ms;
+}
+
+/// Return the sum of all elements in `values`, or `0.0` when `values` is empty.
+pub fn stats_sum(values: &Vec[f64]) -> f64 {
+    var total = 0.0;
+    var i = 0;
+    let n = len(values);
+    while i < n {
+        total = total + values[i];
+        i += 1;
+    }
+    return total;
+}
+
+/// Return the arithmetic mean of `values`, or `0.0` when `values` is empty.
+pub fn stats_mean(values: &Vec[f64]) -> f64 {
+    let n = len(values);
+    if n == 0 {
+        return 0.0;
+    }
+    return stats_sum(values) / (n as f64);
+}
+
+/// Return the minimum element in `values`, or `0.0` when `values` is empty.
+pub fn stats_min(values: &Vec[f64]) -> f64 {
+    let n = len(values);
+    if n == 0 {
+        return 0.0;
+    }
+    var best = values[0];
+    var i = 1;
+    while i < n {
+        if values[i] < best {
+            best = values[i];
+        }
+        i += 1;
+    }
+    return best;
+}
+
+/// Return the maximum element in `values`, or `0.0` when `values` is empty.
+pub fn stats_max(values: &Vec[f64]) -> f64 {
+    let n = len(values);
+    if n == 0 {
+        return 0.0;
+    }
+    var best = values[0];
+    var i = 1;
+    while i < n {
+        if values[i] > best {
+            best = values[i];
+        }
+        i += 1;
+    }
+    return best;
+}
+
+/// Return the population variance of `values` (`sum((x - mean)^2) / n`),
+/// or `0.0` when `values` is empty.
+pub fn stats_variance(values: &Vec[f64]) -> f64 {
+    let n = len(values);
+    if n == 0 {
+        return 0.0;
+    }
+    let avg = stats_mean(values);
+    var acc = 0.0;
+    var i = 0;
+    while i < n {
+        let diff = values[i] - avg;
+        acc = acc + diff * diff;
+        i += 1;
+    }
+    return acc / (n as f64);
+}
+
+/// Return the population standard deviation of `values` (`sqrt(variance)`),
+/// or `0.0` when `values` is empty.
+pub fn stats_stddev(values: &Vec[f64]) -> f64 {
+    return sqrt(stats_variance(values));
+}
+
+/// Return the median of `values` without mutating the input vector,
+/// or `0.0` when `values` is empty.
+pub fn stats_median(values: &Vec[f64]) -> f64 {
+    let n = len(values);
+    if n == 0 {
+        return 0.0;
+    }
+    var sorted: Vec[f64] = vec[];
+    var i = 0;
+    while i < n {
+        push(sorted, values[i]);
+        i += 1;
+    }
+    var step = 1;
+    while step < n {
+        let key = sorted[step];
+        var j = step - 1;
+        while j >= 0 && sorted[j] > key {
+            sorted[j + 1] = sorted[j];
+            j -= 1;
+        }
+        sorted[j + 1] = key;
+        step += 1;
+    }
+    if n % 2 == 1 {
+        return sorted[n / 2];
+    }
+    return (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0;
+}
+
+pub fn ordering_from_diff(diff: i64) -> Ordering {
+    if diff < 0 {
+        return Ordering::Less;
+    }
+    if diff > 0 {
+        return Ordering::Greater;
+    }
+    return Ordering::Equal;
+}
+
+pub fn ordering_is_eq(o: Ordering) -> bool {
+    var eq = false;
+    match o {
+        Ordering::Equal => { eq = true; }
+        Ordering::Less => {}
+        Ordering::Greater => {}
+    }
+    return eq;
 }
 
 impl SignedMagnitude for i64 {
@@ -13,13 +507,35 @@ impl SignedMagnitude for i64 {
         }
         return x;
     }
-
     fn sign_indicator(x: i64) -> i64 {
         if x > 0 {
             return 1;
         }
         if x < 0 {
             return -1;
+        }
+        return 0;
+    }
+}
+impl PartialEq for i64 {
+    fn eq(a: i64, b: i64) -> bool {
+        return a == b;
+    }
+}
+impl PartialEq for bool {
+    fn eq(a: bool, b: bool) -> bool {
+        return a == b;
+    }
+}
+impl IntoI64 for i64 {
+    fn into_i64(x: i64) -> i64 {
+        return x;
+    }
+}
+impl IntoI64 for bool {
+    fn into_i64(x: bool) -> i64 {
+        if x {
+            return 1;
         }
         return 0;
     }

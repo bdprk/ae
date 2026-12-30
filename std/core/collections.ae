@@ -1,0 +1,1606 @@
+// std/core/collections.ae
+// Consolidated from: graph.ae, trie.ae, disjoint_set.ae, interval.ae, matrix.ae, deque.ae, priority_queue.ae, sparse_table.ae, segment_tree.ae, fenwick.ae, search.ae, queue.ae, stack.ae, ring.ae, sort.ae, priority.ae, list.ae, tuple.ae, slice.ae
+// Safe flat-vector adjacency-list graph over 0..n integer nodes.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+// Flat vector-backed prefix trie using safe first-child / next-sibling indices.
+// Disjoint Set Union (Union-Find) with iterative path compression and union by size.
+// Closed integer interval arithmetic and merging.
+// Dense 2D i64 matrix with bounds-checked access and basic linear algebra.
+// Growable double-ended queue over i64 backed by a circular Vec[i64] buffer.
+// Keyed (priority: i64, value: i64) binary min-priority queue.
+// Static O(1) Range Minimum Query sparse table over Vec[i64].
+// Iterative range-sum segment tree over i64.
+// Fenwick Tree (Binary Indexed Tree) over i64 supporting O(log n) point updates
+// and prefix/range sum queries.
+// Search primitives for ae standard library.
+// Fixed-capacity Queue state primitives for ae core.
+// Fixed-capacity Stack primitive for ae core.
+// Core RingBuffer Index & Capacity Logic (M1.4 / M1.10)
+// In-place sorting and ordering verification primitives for fixed buffers.
+// Core Task & Scheduler Priority Levels (M1.4 / M4.4)
+// Core Intrusive Linked List and Node primitives (M1.4 / M1.10)
+// Core Pair and Tuple Abstractions (M1.4 / M1.10)
+// Core Slice[T] contiguous view specification (M1.4 / M1.10)
+
+/// Directed adjacency-list graph over `0..n` integer nodes backed by flat vectors.
+pub struct Graph {
+    n: i64,
+    edge_count: i64,
+    head: Vec[i64],
+    tail: Vec[i64],
+    to: Vec[i64],
+    next: Vec[i64],
+}
+
+/// Flat vector-backed prefix trie storing UTF-8 byte keys.
+pub struct Trie {
+    ch: Vec[i64],
+    first_child: Vec[i64],
+    next_sibling: Vec[i64],
+    is_word: Vec[bool],
+    word_at: Vec[string],
+    word_count: i64,
+}
+
+/// Disjoint Set Union (Union-Find) structure over `0..n` integer elements.
+pub struct DisjointSet {
+    parent: Vec[i64],
+    size: Vec[i64],
+    components: i64,
+}
+
+/// Closed integer interval `[start, end]` with `start <= end`.
+#[derive(Copy)]
+pub struct Interval {
+    start: i64,
+    end: i64,
+}
+
+/// Optional `Interval` returned by `interval_merge` and `interval_intersect`.
+pub enum IntervalOption {
+    None,
+    Some(Interval),
+}
+
+/// Dense 2D matrix storing `i64` elements in row-major order.
+pub struct Matrix {
+    rows: i64,
+    cols: i64,
+    data: Vec[i64],
+}
+
+/// Growable double-ended queue storing `i64` values.
+pub struct Deque {
+    data: Vec[i64],
+    head: i64,
+    tail: i64,
+    len: i64,
+    cap: i64,
+}
+
+/// Keyed `(priority, value)` binary min-priority queue.
+pub struct PriorityQueue {
+    priorities: Vec[i64],
+    values: Vec[i64],
+}
+
+/// Static O(1) Range Minimum Query sparse table over `i64` values.
+pub struct SparseTable {
+    n: i64,
+    table: Vec[i64],
+    logs: Vec[i64],
+    pow2: Vec[i64],
+}
+
+/// Iterative range-sum segment tree storing `i64` values.
+pub struct SegTree {
+    n: i64,
+    tree: Vec[i64],
+}
+
+/// Fenwick Tree (Binary Indexed Tree) storing `i64` values over `0..n`.
+pub struct FenwickTree {
+    tree: Vec[i64],
+    len: i64,
+}
+
+pub struct BinarySearchResult {
+    found: bool,
+    index: i64,
+}
+
+pub struct QueueState8 {
+    head: i64,
+    tail: i64,
+    count: i64,
+}
+
+pub struct FixedStack8 {
+    len: i64,
+}
+
+pub struct RingCursor {
+    head: i64,
+    tail: i64,
+    capacity: i64,
+    count: i64,
+}
+
+pub enum Priority {
+    Idle,
+    Low,
+    Normal,
+    High,
+    Critical,
+}
+
+pub struct ListNode[T] {
+    val: T,
+    has_next: bool,
+}
+
+pub struct Pair[A, B] {
+    first: A,
+    second: B,
+}
+
+pub struct SliceView[T] {
+    len: i64,
+}
+
+/// Create an empty `Graph` with `node_count` nodes (`0..node_count`, clamped to >= 0).
+pub fn graph_new(node_count: i64) -> Graph {
+    var n = node_count;
+    if n < 0 {
+        n = 0;
+    }
+    var g = Graph {
+        n: n,
+        edge_count: 0,
+        head: vec[],
+        tail: vec[],
+        to: vec[],
+        next: vec[],
+    };
+    var i = 0;
+    while i < n {
+        push(g.head, -1);
+        push(g.tail, -1);
+        i += 1;
+    }
+    return g;
+}
+
+/// Add a directed edge `u -> v` to `g`. Returns `false` if either node is out of range.
+pub fn graph_add_edge(g: &mut Graph, u: i64, v: i64) -> bool {
+    if u < 0 || u >= g.n || v < 0 || v >= g.n {
+        return false;
+    }
+    let e = len(g.to);
+    push(g.to, v);
+    push(g.next, -1);
+    if g.head[u] < 0 {
+        g.head[u] = e;
+        g.tail[u] = e;
+    } else {
+        let prev_tail = g.tail[u];
+        g.next[prev_tail] = e;
+        g.tail[u] = e;
+    }
+    g.edge_count += 1;
+    return true;
+}
+
+/// Add an undirected edge between `u` and `v` (directed edges `u -> v` and `v -> u`).
+/// Returns `false` if either node is out of range.
+pub fn graph_add_undirected(g: &mut Graph, u: i64, v: i64) -> bool {
+    if u < 0 || u >= g.n || v < 0 || v >= g.n {
+        return false;
+    }
+    var k = 0;
+    while k < 2 {
+        var src = u;
+        var dst = v;
+        if k == 1 {
+            src = v;
+            dst = u;
+        }
+        let e = len(g.to);
+        push(g.to, dst);
+        push(g.next, -1);
+        if g.head[src] < 0 {
+            g.head[src] = e;
+            g.tail[src] = e;
+        } else {
+            let prev_tail = g.tail[src];
+            g.next[prev_tail] = e;
+            g.tail[src] = e;
+        }
+        g.edge_count += 1;
+        k += 1;
+    }
+    return true;
+}
+
+/// Return the number of nodes in `g`.
+pub fn graph_node_count(g: &Graph) -> i64 {
+    return g.n;
+}
+
+/// Return the number of directed edges in `g`.
+pub fn graph_edge_count(g: &Graph) -> i64 {
+    return g.edge_count;
+}
+
+/// Perform breadth-first search from `start`, returning visited node indices in visit order.
+/// Returns an empty vector if `start` is out of range.
+pub fn graph_bfs(g: &Graph, start: i64) -> Vec[i64] {
+    if start < 0 || start >= g.n {
+        let empty: Vec[i64] = vec[];
+        return empty;
+    }
+    var visited: Vec[bool] = vec[];
+    var i = 0;
+    while i < g.n {
+        push(visited, false);
+        i += 1;
+    }
+    var queue: Vec[i64] = vec[start];
+    var order: Vec[i64] = vec[];
+    visited[start] = true;
+    var q_head = 0;
+    while q_head < len(queue) {
+        let u = queue[q_head];
+        q_head += 1;
+        push(order, u);
+        var e = g.head[u];
+        while e >= 0 {
+            let v = g.to[e];
+            if !visited[v] {
+                visited[v] = true;
+                push(queue, v);
+            }
+            e = g.next[e];
+        }
+    }
+    return order;
+}
+
+/// Perform depth-first search from `start`, returning visited node indices in pre-order.
+/// Returns an empty vector if `start` is out of range.
+pub fn graph_dfs(g: &Graph, start: i64) -> Vec[i64] {
+    if start < 0 || start >= g.n {
+        let empty: Vec[i64] = vec[];
+        return empty;
+    }
+    var visited: Vec[bool] = vec[];
+    var i = 0;
+    while i < g.n {
+        push(visited, false);
+        i += 1;
+    }
+    var stack: Vec[i64] = vec[start];
+    var order: Vec[i64] = vec[];
+    while len(stack) > 0 {
+        let u = stack[len(stack) - 1];
+        pop(stack);
+        if !visited[u] {
+            visited[u] = true;
+            push(order, u);
+            var rev: Vec[i64] = vec[];
+            var e = g.head[u];
+            while e >= 0 {
+                let v = g.to[e];
+                if !visited[v] {
+                    push(rev, v);
+                }
+                e = g.next[e];
+            }
+            var j = len(rev) - 1;
+            while j >= 0 {
+                push(stack, rev[j]);
+                j -= 1;
+            }
+        }
+    }
+    return order;
+}
+
+/// Return the shortest-path edge count from `src` to `dst`, or `None` if unreachable.
+pub fn graph_shortest_path_len(g: &Graph, src: i64, dst: i64) -> Option[i64] {
+    if src < 0 || src >= g.n || dst < 0 || dst >= g.n {
+        return Option[i64]::None;
+    }
+    if src == dst {
+        return Option[i64]::Some(0);
+    }
+    var dist: Vec[i64] = vec[];
+    var i = 0;
+    while i < g.n {
+        push(dist, -1);
+        i += 1;
+    }
+    dist[src] = 0;
+    var queue: Vec[i64] = vec[src];
+    var q_head = 0;
+    while q_head < len(queue) {
+        let u = queue[q_head];
+        q_head += 1;
+        let d = dist[u];
+        var e = g.head[u];
+        while e >= 0 {
+            let v = g.to[e];
+            if dist[v] < 0 {
+                dist[v] = d + 1;
+                if v == dst {
+                    return Option[i64]::Some(d + 1);
+                }
+                push(queue, v);
+            }
+            e = g.next[e];
+        }
+    }
+    return Option[i64]::None;
+}
+
+/// Return `true` if the directed graph `g` contains at least one cycle.
+pub fn graph_has_cycle(g: &Graph) -> bool {
+    var state: Vec[i64] = vec[];
+    var i = 0;
+    while i < g.n {
+        push(state, 0);
+        i += 1;
+    }
+    var start = 0;
+    while start < g.n {
+        if state[start] == 0 {
+            var stack_node: Vec[i64] = vec[start];
+            var stack_edge: Vec[i64] = vec[g.head[start]];
+            state[start] = 1;
+            while len(stack_node) > 0 {
+                let top = len(stack_node) - 1;
+                let e = stack_edge[top];
+                if e < 0 {
+                    let u = stack_node[top];
+                    state[u] = 2;
+                    pop(stack_node);
+                    pop(stack_edge);
+                } else {
+                    stack_edge[top] = g.next[e];
+                    let v = g.to[e];
+                    if state[v] == 1 {
+                        return true;
+                    }
+                    if state[v] == 0 {
+                        state[v] = 1;
+                        push(stack_node, v);
+                        push(stack_edge, g.head[v]);
+                    }
+                }
+            }
+        }
+        start += 1;
+    }
+    return false;
+}
+
+fn find_child(t: &Trie, node: i64, b: i64) -> i64 {
+    var cur = t.first_child[node];
+    while cur >= 0 {
+        if t.ch[cur] == b {
+            return cur;
+        }
+        cur = t.next_sibling[cur];
+    }
+    return -1;
+}
+
+fn walk_node(t: &Trie, text: &string) -> i64 {
+    let raw = bytes(text);
+    let n = len(raw);
+    var node = 0;
+    var i = 0;
+    while i < n {
+        node = find_child(t, node, raw[i]);
+        if node < 0 {
+            return -1;
+        }
+        i += 1;
+    }
+    return node;
+}
+
+fn collect_words(t: &Trie, start_node: i64) -> Vec[string] {
+    var out: Vec[string] = vec[];
+    var stack: Vec[i64] = vec[start_node];
+    while len(stack) > 0 {
+        let node = stack[len(stack) - 1];
+        pop(stack);
+        if t.is_word[node] {
+            push(out, to_string(t.word_at[node]));
+        }
+        var rev: Vec[i64] = vec[];
+        var cur = t.first_child[node];
+        while cur >= 0 {
+            push(rev, cur);
+            cur = t.next_sibling[cur];
+        }
+        var j = len(rev) - 1;
+        while j >= 0 {
+            push(stack, rev[j]);
+            j -= 1;
+        }
+    }
+    return out;
+}
+
+/// Create an empty `Trie`.
+pub fn trie_new() -> Trie {
+    return Trie {
+        ch: vec[-1],
+        first_child: vec[-1],
+        next_sibling: vec[-1],
+        is_word: vec[false],
+        word_at: vec[""],
+        word_count: 0,
+    };
+}
+
+/// Insert `word` into `t`. Inserting an already-present word is a no-op.
+pub fn trie_insert(t: &mut Trie, word: &string) {
+    let raw = bytes(word);
+    let n = len(raw);
+    var node = 0;
+    var i = 0;
+    while i < n {
+        let b = raw[i];
+        var prev = -1;
+        var cur = t.first_child[node];
+        while cur >= 0 && t.ch[cur] < b {
+            prev = cur;
+            cur = t.next_sibling[cur];
+        }
+        if cur >= 0 && t.ch[cur] == b {
+            node = cur;
+        } else {
+            let idx = len(t.ch);
+            push(t.ch, b);
+            push(t.first_child, -1);
+            push(t.next_sibling, cur);
+            push(t.is_word, false);
+            push(t.word_at, "");
+            if prev < 0 {
+                t.first_child[node] = idx;
+            } else {
+                t.next_sibling[prev] = idx;
+            }
+            node = idx;
+        }
+        i += 1;
+    }
+    if !t.is_word[node] {
+        t.is_word[node] = true;
+        t.word_at[node] = to_string(word);
+        t.word_count += 1;
+    }
+}
+
+/// Return `true` if `word` was inserted into `t`.
+pub fn trie_contains(t: &Trie, word: &string) -> bool {
+    let node = walk_node(t, word);
+    if node < 0 {
+        return false;
+    }
+    return t.is_word[node];
+}
+
+/// Return `true` if any word in `t` starts with `prefix`.
+pub fn trie_has_prefix(t: &Trie, prefix: &string) -> bool {
+    if t.word_count == 0 {
+        return false;
+    }
+    return walk_node(t, prefix) >= 0;
+}
+
+/// Return the number of distinct words stored in `t`.
+pub fn trie_count(t: &Trie) -> i64 {
+    return t.word_count;
+}
+
+/// Return all words in `t` that start with `prefix`, in byte-lexicographical order.
+pub fn trie_words_with_prefix(t: &Trie, prefix: &string) -> Vec[string] {
+    if t.word_count == 0 {
+        let empty: Vec[string] = vec[];
+        return empty;
+    }
+    let node = walk_node(t, prefix);
+    if node < 0 {
+        let empty: Vec[string] = vec[];
+        return empty;
+    }
+    return collect_words(t, node);
+}
+
+/// Create a `DisjointSet` with `n` singleton sets `0..n` (clamped to >= 0).
+pub fn dsu_new(n: i64) -> DisjointSet {
+    var count = n;
+    if count < 0 {
+        count = 0;
+    }
+    var d = DisjointSet {
+        parent: vec[],
+        size: vec[],
+        components: count,
+    };
+    var i = 0;
+    while i < count {
+        push(d.parent, i);
+        push(d.size, 1);
+        i += 1;
+    }
+    return d;
+}
+
+/// Return the total number of elements in `d`.
+pub fn dsu_len(d: &DisjointSet) -> i64 {
+    return len(d.parent);
+}
+
+/// Return the current number of disjoint components in `d`.
+pub fn dsu_components(d: &DisjointSet) -> i64 {
+    return d.components;
+}
+
+/// Find and return the representative root of `x` with iterative path compression,
+/// or `None` if `x` is out of range.
+pub fn dsu_find(d: &mut DisjointSet, x: i64) -> Option[i64] {
+    if x < 0 || x >= len(d.parent) {
+        return Option[i64]::None;
+    }
+    var root = x;
+    while d.parent[root] != root {
+        root = d.parent[root];
+    }
+    var cur = x;
+    while d.parent[cur] != root {
+        let nxt = d.parent[cur];
+        d.parent[cur] = root;
+        cur = nxt;
+    }
+    return Option[i64]::Some(root);
+}
+
+/// Merge the sets containing `a` and `b` using union by size.
+/// Returns `true` if `a` and `b` were in different sets, or `false` if already
+/// connected or if either index is out of range.
+pub fn dsu_union(d: &mut DisjointSet, a: i64, b: i64) -> bool {
+    let n = len(d.parent);
+    if a < 0 || a >= n || b < 0 || b >= n {
+        return false;
+    }
+    var ra = a;
+    while d.parent[ra] != ra {
+        ra = d.parent[ra];
+    }
+    var cur_a = a;
+    while d.parent[cur_a] != ra {
+        let nxt = d.parent[cur_a];
+        d.parent[cur_a] = ra;
+        cur_a = nxt;
+    }
+    var rb = b;
+    while d.parent[rb] != rb {
+        rb = d.parent[rb];
+    }
+    var cur_b = b;
+    while d.parent[cur_b] != rb {
+        let nxt = d.parent[cur_b];
+        d.parent[cur_b] = rb;
+        cur_b = nxt;
+    }
+    if ra == rb {
+        return false;
+    }
+    if d.size[ra] < d.size[rb] {
+        let tmp = ra;
+        ra = rb;
+        rb = tmp;
+    }
+    d.parent[rb] = ra;
+    d.size[ra] = d.size[ra] + d.size[rb];
+    d.components -= 1;
+    return true;
+}
+
+/// Return `true` if `a` and `b` are valid indices in the same set.
+pub fn dsu_connected(d: &mut DisjointSet, a: i64, b: i64) -> bool {
+    let n = len(d.parent);
+    if a < 0 || a >= n || b < 0 || b >= n {
+        return false;
+    }
+    var ra = a;
+    while d.parent[ra] != ra {
+        ra = d.parent[ra];
+    }
+    var cur_a = a;
+    while d.parent[cur_a] != ra {
+        let nxt = d.parent[cur_a];
+        d.parent[cur_a] = ra;
+        cur_a = nxt;
+    }
+    var rb = b;
+    while d.parent[rb] != rb {
+        rb = d.parent[rb];
+    }
+    var cur_b = b;
+    while d.parent[cur_b] != rb {
+        let nxt = d.parent[cur_b];
+        d.parent[cur_b] = rb;
+        cur_b = nxt;
+    }
+    return ra == rb;
+}
+
+/// Return the number of elements in the component containing `x`,
+/// or `0` if `x` is out of range.
+pub fn dsu_size(d: &mut DisjointSet, x: i64) -> i64 {
+    if x < 0 || x >= len(d.parent) {
+        return 0;
+    }
+    var root = x;
+    while d.parent[root] != root {
+        root = d.parent[root];
+    }
+    var cur = x;
+    while d.parent[cur] != root {
+        let nxt = d.parent[cur];
+        d.parent[cur] = root;
+        cur = nxt;
+    }
+    return d.size[root];
+}
+
+/// Create a closed `Interval` from `start` and `end`, normalizing so `start <= end`.
+pub fn interval_new(start: i64, end: i64) -> Interval {
+    if start <= end {
+        return Interval { start: start, end: end };
+    }
+    return Interval { start: end, end: start };
+}
+
+/// Return the lower bound of `iv`.
+pub fn interval_start(iv: Interval) -> i64 {
+    return iv.start;
+}
+
+/// Return the upper bound of `iv`.
+pub fn interval_end(iv: Interval) -> i64 {
+    return iv.end;
+}
+
+/// Return the span of `iv` (`end - start`); see `interval_len` for the element count.
+pub fn interval_length(iv: Interval) -> i64 {
+    return iv.end - iv.start;
+}
+
+/// Return the number of integers contained in `iv` (`end - start + 1`).
+pub fn interval_len(iv: Interval) -> i64 {
+    return iv.end - iv.start + 1;
+}
+
+/// Return `true` if `x` lies within `iv` (`start <= x && x <= end`).
+pub fn interval_contains(iv: Interval, x: i64) -> bool {
+    return iv.start <= x && x <= iv.end;
+}
+
+/// Return `true` if `a` and `b` share at least one integer.
+pub fn interval_overlaps(a: Interval, b: Interval) -> bool {
+    return a.start <= b.end && b.start <= a.end;
+}
+
+/// Merge `a` and `b` into their bounding interval if they overlap, or `None` if disjoint.
+pub fn interval_merge(a: Interval, b: Interval) -> IntervalOption {
+    if !interval_overlaps(a, b) {
+        return IntervalOption::None;
+    }
+    var lo = a.start;
+    if b.start < lo {
+        lo = b.start;
+    }
+    var hi = a.end;
+    if b.end > hi {
+        hi = b.end;
+    }
+    return IntervalOption::Some(Interval { start: lo, end: hi });
+}
+
+/// Return the intersection of `a` and `b`, or `None` if they are disjoint.
+pub fn interval_intersect(a: Interval, b: Interval) -> IntervalOption {
+    var lo = a.start;
+    if b.start > lo {
+        lo = b.start;
+    }
+    var hi = a.end;
+    if b.end < hi {
+        hi = b.end;
+    }
+    if lo > hi {
+        return IntervalOption::None;
+    }
+    return IntervalOption::Some(Interval { start: lo, end: hi });
+}
+
+fn interval_less(a: Interval, b: Interval) -> bool {
+    if a.start != b.start {
+        return a.start < b.start;
+    }
+    return a.end < b.end;
+}
+
+/// Sort and merge all overlapping intervals in `intervals` into disjoint sorted intervals.
+pub fn intervals_merge_all(intervals: &Vec[Interval]) -> Vec[Interval] {
+    let n = len(intervals);
+    if n == 0 {
+        var empty_res: Vec[Interval] = vec[];
+        return empty_res;
+    }
+    var result: Vec[Interval] = vec[];
+
+    var sorted: Vec[Interval] = vec[];
+    var i = 0;
+    while i < n {
+        push(sorted, intervals[i]);
+        i += 1;
+    }
+
+    // Insertion sort by (start, end) ascending.
+    var step = 1;
+    while step < n {
+        let key = sorted[step];
+        var j = step - 1;
+        while j >= 0 {
+            if interval_less(key, sorted[j]) {
+                sorted[j + 1] = sorted[j];
+                j -= 1;
+            } else {
+                break;
+            }
+        }
+        sorted[j + 1] = key;
+        step += 1;
+    }
+
+    var cur_start = sorted[0].start;
+    var cur_end = sorted[0].end;
+    i = 1;
+    while i < n {
+        let next = sorted[i];
+        if next.start <= cur_end {
+            if next.end > cur_end {
+                cur_end = next.end;
+            }
+        } else {
+            push(result, Interval { start: cur_start, end: cur_end });
+            cur_start = next.start;
+            cur_end = next.end;
+        }
+        i += 1;
+    }
+    push(result, Interval { start: cur_start, end: cur_end });
+    return result;
+}
+
+/// Create a `rows` by `cols` zero-initialized `Matrix` (dimensions clamped to >= 0).
+pub fn mat_new(rows: i64, cols: i64) -> Matrix {
+    var r = rows;
+    var c = cols;
+    if r < 0 {
+        r = 0;
+    }
+    if c < 0 {
+        c = 0;
+    }
+    var m = Matrix { rows: r, cols: c, data: vec[] };
+    let total = r * c;
+    var i = 0;
+    while i < total {
+        push(m.data, 0);
+        i += 1;
+    }
+    return m;
+}
+
+/// Create a `size` by `size` identity `Matrix` (size clamped to >= 0).
+pub fn mat_identity(size: i64) -> Matrix {
+    var n = size;
+    if n < 0 {
+        n = 0;
+    }
+    var m = mat_new(n, n);
+    var i = 0;
+    while i < n {
+        m.data[i * n + i] = 1;
+        i += 1;
+    }
+    return m;
+}
+
+/// Return the number of rows in `m`.
+pub fn mat_rows(m: &Matrix) -> i64 {
+    return m.rows;
+}
+
+/// Return the number of columns in `m`.
+pub fn mat_cols(m: &Matrix) -> i64 {
+    return m.cols;
+}
+
+/// Return the element at `(r, c)`, or `0` if out of bounds.
+pub fn mat_get(m: &Matrix, r: i64, c: i64) -> i64 {
+    if r < 0 || r >= m.rows || c < 0 || c >= m.cols {
+        return 0;
+    }
+    return m.data[r * m.cols + c];
+}
+
+/// Set the element at `(r, c)` to `val`. Out-of-bounds indices are ignored.
+pub fn mat_set(m: &mut Matrix, r: i64, c: i64, val: i64) {
+    if r < 0 || r >= m.rows || c < 0 || c >= m.cols {
+        return;
+    }
+    m.data[r * m.cols + c] = val;
+}
+
+/// Return the element-wise sum `a + b`, or an empty `0x0` matrix if dimensions do not match.
+pub fn mat_add(a: &Matrix, b: &Matrix) -> Matrix {
+    if a.rows != b.rows || a.cols != b.cols {
+        return mat_new(0, 0);
+    }
+    var res = mat_new(a.rows, a.cols);
+    let total = a.rows * a.cols;
+    var i = 0;
+    while i < total {
+        res.data[i] = a.data[i] + b.data[i];
+        i += 1;
+    }
+    return res;
+}
+
+/// Return the matrix product `a * b`, or an empty `0x0` matrix if `a.cols != b.rows`.
+pub fn mat_mul(a: &Matrix, b: &Matrix) -> Matrix {
+    if a.cols != b.rows {
+        return mat_new(0, 0);
+    }
+    var res = mat_new(a.rows, b.cols);
+    var r = 0;
+    while r < a.rows {
+        var c = 0;
+        while c < b.cols {
+            var acc = 0;
+            var k = 0;
+            while k < a.cols {
+                acc += a.data[r * a.cols + k] * b.data[k * b.cols + c];
+                k += 1;
+            }
+            res.data[r * b.cols + c] = acc;
+            c += 1;
+        }
+        r += 1;
+    }
+    return res;
+}
+
+/// Return the transpose of `m`.
+pub fn mat_transpose(m: &Matrix) -> Matrix {
+    var res = mat_new(m.cols, m.rows);
+    var r = 0;
+    while r < m.rows {
+        var c = 0;
+        while c < m.cols {
+            res.data[c * m.rows + r] = m.data[r * m.cols + c];
+            c += 1;
+        }
+        r += 1;
+    }
+    return res;
+}
+
+/// Return the trace (sum of main diagonal elements) of `m`, or `None` if `m` is not square.
+pub fn mat_trace(m: &Matrix) -> Option[i64] {
+    if m.rows != m.cols {
+        return Option[i64]::None;
+    }
+    var sum = 0;
+    var i = 0;
+    while i < m.rows {
+        sum += m.data[i * m.cols + i];
+        i += 1;
+    }
+    return Option[i64]::Some(sum);
+}
+
+/// Create an empty `Deque`.
+pub fn deque_new() -> Deque {
+    return Deque {
+        data: vec[],
+        head: 0,
+        tail: 0,
+        len: 0,
+        cap: 0,
+    };
+}
+
+fn deque_realloc(data: &Vec[i64], head: i64, count: i64, cap: i64, new_cap: i64) -> Vec[i64] {
+    var new_data: Vec[i64] = vec[];
+    var i = 0;
+    while i < count {
+        let idx = (head + i) % cap;
+        push(new_data, data[idx]);
+        i += 1;
+    }
+    while i < new_cap {
+        push(new_data, 0);
+        i += 1;
+    }
+    return new_data;
+}
+
+/// Push `val` to the front of `d`.
+pub fn deque_push_front(d: &mut Deque, val: i64) {
+    if d.len == d.cap {
+        var new_cap = 4;
+        if d.cap > 0 {
+            new_cap = d.cap * 2;
+        }
+        d.data = deque_realloc(&d.data, d.head, d.len, d.cap, new_cap);
+        d.head = 0;
+        d.tail = d.len;
+        d.cap = new_cap;
+    }
+    d.head = (d.head - 1 + d.cap) % d.cap;
+    d.data[d.head] = val;
+    d.len += 1;
+}
+
+/// Push `val` to the back of `d`.
+pub fn deque_push_back(d: &mut Deque, val: i64) {
+    if d.len == d.cap {
+        var new_cap = 4;
+        if d.cap > 0 {
+            new_cap = d.cap * 2;
+        }
+        d.data = deque_realloc(&d.data, d.head, d.len, d.cap, new_cap);
+        d.head = 0;
+        d.tail = d.len;
+        d.cap = new_cap;
+    }
+    d.data[d.tail] = val;
+    d.tail = (d.tail + 1) % d.cap;
+    d.len += 1;
+}
+
+/// Remove and return the front element of `d`, or `None` if empty.
+pub fn deque_pop_front(d: &mut Deque) -> Option[i64] {
+    if d.len == 0 {
+        return Option[i64]::None;
+    }
+    let val = d.data[d.head];
+    d.head = (d.head + 1) % d.cap;
+    d.len -= 1;
+    return Option[i64]::Some(val);
+}
+
+/// Remove and return the back element of `d`, or `None` if empty.
+pub fn deque_pop_back(d: &mut Deque) -> Option[i64] {
+    if d.len == 0 {
+        return Option[i64]::None;
+    }
+    d.tail = (d.tail - 1 + d.cap) % d.cap;
+    let val = d.data[d.tail];
+    d.len -= 1;
+    return Option[i64]::Some(val);
+}
+
+/// Return the front element of `d` without removing it, or `None` if empty.
+pub fn deque_peek_front(d: &Deque) -> Option[i64] {
+    if d.len == 0 {
+        return Option[i64]::None;
+    }
+    return Option[i64]::Some(d.data[d.head]);
+}
+
+/// Return the back element of `d` without removing it, or `None` if empty.
+pub fn deque_peek_back(d: &Deque) -> Option[i64] {
+    if d.len == 0 {
+        return Option[i64]::None;
+    }
+    let idx = (d.tail - 1 + d.cap) % d.cap;
+    return Option[i64]::Some(d.data[idx]);
+}
+
+/// Return the number of elements currently stored in `d`.
+pub fn deque_len(d: &Deque) -> i64 {
+    return d.len;
+}
+
+/// Return `true` if `d` contains no elements.
+pub fn deque_is_empty(d: &Deque) -> bool {
+    return d.len == 0;
+}
+
+/// Create an empty `PriorityQueue`.
+pub fn pq_new() -> PriorityQueue {
+    return PriorityQueue { priorities: Vec[], values: Vec[] };
+}
+
+/// Return the number of entries in `pq`.
+pub fn pq_len(pq: &PriorityQueue) -> i64 {
+    return len(pq.priorities);
+}
+
+/// Return `true` if `pq` contains no entries.
+pub fn pq_is_empty(pq: &PriorityQueue) -> bool {
+    return len(pq.priorities) == 0;
+}
+
+/// Return the smallest priority in `pq` without removing it, or `None` if empty.
+pub fn pq_peek_priority(pq: &PriorityQueue) -> Option[i64] {
+    if len(pq.priorities) == 0 {
+        return Option[i64]::None;
+    }
+    return Option[i64]::Some(pq.priorities[0]);
+}
+
+/// Return the value associated with the smallest priority in `pq`, or `None` if empty.
+pub fn pq_peek_value(pq: &PriorityQueue) -> Option[i64] {
+    if len(pq.values) == 0 {
+        return Option[i64]::None;
+    }
+    return Option[i64]::Some(pq.values[0]);
+}
+
+/// Insert `(priority, value)` into `pq`, maintaining the min-heap property on `priority`.
+pub fn pq_push(pq: &mut PriorityQueue, priority: i64, value: i64) {
+    push(pq.priorities, priority);
+    push(pq.values, value);
+    var i = len(pq.priorities) - 1;
+    while i > 0 {
+        let parent = (i - 1) / 2;
+        if pq.priorities[i] < pq.priorities[parent] {
+            let tp = pq.priorities[parent];
+            pq.priorities[parent] = pq.priorities[i];
+            pq.priorities[i] = tp;
+            let tv = pq.values[parent];
+            pq.values[parent] = pq.values[i];
+            pq.values[i] = tv;
+            i = parent;
+        } else {
+            return;
+        }
+    }
+}
+
+/// Remove and return the value with the smallest priority in `pq`, or `None` if empty.
+pub fn pq_pop_value(pq: &mut PriorityQueue) -> Option[i64] {
+    let n = len(pq.priorities);
+    if n == 0 {
+        return Option[i64]::None;
+    }
+    let top_val = pq.values[0];
+    let last_p = pq.priorities[n - 1];
+    let last_v = pq.values[n - 1];
+    pop(pq.priorities);
+    pop(pq.values);
+    let new_n = n - 1;
+    if new_n > 0 {
+        pq.priorities[0] = last_p;
+        pq.values[0] = last_v;
+        var i = 0;
+        while true {
+            let left = 2 * i + 1;
+            let right = 2 * i + 2;
+            var smallest = i;
+            if left < new_n && pq.priorities[left] < pq.priorities[smallest] {
+                smallest = left;
+            }
+            if right < new_n && pq.priorities[right] < pq.priorities[smallest] {
+                smallest = right;
+            }
+            if smallest == i {
+                break;
+            }
+            let tp = pq.priorities[i];
+            pq.priorities[i] = pq.priorities[smallest];
+            pq.priorities[smallest] = tp;
+            let tv = pq.values[i];
+            pq.values[i] = pq.values[smallest];
+            pq.values[smallest] = tv;
+            i = smallest;
+        }
+    }
+    return Option[i64]::Some(top_val);
+}
+
+/// Build a `SparseTable` from `values` in O(n log n) time.
+pub fn st_new(values: &Vec[i64]) -> SparseTable {
+    let n = len(values);
+    var st = SparseTable {
+        n: n,
+        table: vec[],
+        logs: vec[],
+        pow2: vec[],
+    };
+
+    if n > 0 {
+        push(st.logs, 0);
+        push(st.logs, 0);
+        var i = 2;
+        while i <= n {
+            push(st.logs, st.logs[i / 2] + 1);
+            i += 1;
+        }
+
+        let max_log = st.logs[n];
+        var p = 1;
+        var k = 0;
+        while k <= max_log {
+            push(st.pow2, p);
+            p = p * 2;
+            k += 1;
+        }
+
+        i = 0;
+        while i < n {
+            push(st.table, values[i]);
+            i += 1;
+        }
+
+        k = 1;
+        while k <= max_log {
+            let half = st.pow2[k - 1];
+            let prev_base = (k - 1) * n;
+            i = 0;
+            while i < n {
+                let a = st.table[prev_base + i];
+                if i + half < n {
+                    let b = st.table[prev_base + i + half];
+                    if b < a {
+                        push(st.table, b);
+                    } else {
+                        push(st.table, a);
+                    }
+                } else {
+                    push(st.table, a);
+                }
+                i += 1;
+            }
+            k += 1;
+        }
+    }
+
+    return st;
+}
+
+/// Return the number of elements covered by `st`.
+pub fn st_len(st: &SparseTable) -> i64 {
+    return st.n;
+}
+
+/// Return the minimum value in the half-open range `[left, right)`,
+/// clamping to `[0, st_len(st))`, or `None` if the clamped range is empty.
+pub fn st_query_min(st: &SparseTable, left: i64, right: i64) -> Option[i64] {
+    var l = left;
+    var r = right;
+    if l < 0 {
+        l = 0;
+    }
+    if r > st.n {
+        r = st.n;
+    }
+    if l >= r {
+        return Option[i64]::None;
+    }
+    let span_len = r - l;
+    let k = st.logs[span_len];
+    let step = st.pow2[k];
+    let base = k * st.n;
+    let a = st.table[base + l];
+    let b = st.table[base + r - step];
+    if b < a {
+        return Option[i64]::Some(b);
+    }
+    return Option[i64]::Some(a);
+}
+
+/// Create a `SegTree` of `size` elements initialized to zero (clamped to >= 0).
+pub fn segtree_new(size: i64) -> SegTree {
+    var n = size;
+    if n < 0 {
+        n = 0;
+    }
+    var st = SegTree { n: n, tree: vec[] };
+    var i = 0;
+    let total = 2 * n;
+    while i < total {
+        push(st.tree, 0);
+        i += 1;
+    }
+    return st;
+}
+
+/// Return the number of leaf elements in `st`.
+pub fn segtree_len(st: &SegTree) -> i64 {
+    return st.n;
+}
+
+/// Return the value at `idx`, or `0` if `idx` is out of bounds.
+pub fn segtree_get(st: &SegTree, idx: i64) -> i64 {
+    if idx < 0 || idx >= st.n {
+        return 0;
+    }
+    return st.tree[st.n + idx];
+}
+
+/// Set the element at `idx` to `val`. Out-of-bounds indices are ignored.
+pub fn segtree_update(st: &mut SegTree, idx: i64, val: i64) {
+    if idx < 0 || idx >= st.n {
+        return;
+    }
+    var pos = st.n + idx;
+    st.tree[pos] = val;
+    while pos > 1 {
+        let parent = pos / 2;
+        st.tree[parent] = st.tree[parent * 2] + st.tree[parent * 2 + 1];
+        pos = parent;
+    }
+}
+
+/// Add `delta` to the element at `idx`. Out-of-bounds indices are ignored.
+pub fn segtree_add(st: &mut SegTree, idx: i64, delta: i64) {
+    if idx < 0 || idx >= st.n {
+        return;
+    }
+    var pos = st.n + idx;
+    st.tree[pos] = st.tree[pos] + delta;
+    while pos > 1 {
+        let parent = pos / 2;
+        st.tree[parent] = st.tree[parent * 2] + st.tree[parent * 2 + 1];
+        pos = parent;
+    }
+}
+
+/// Return the sum of elements in the half-open range `[left, right)`.
+pub fn segtree_query_sum(st: &SegTree, left: i64, right: i64) -> i64 {
+    var l = left;
+    var r = right;
+    if l < 0 {
+        l = 0;
+    }
+    if r > st.n {
+        r = st.n;
+    }
+    if l >= r {
+        return 0;
+    }
+    l += st.n;
+    r += st.n;
+    var sum = 0;
+    while l < r {
+        if l % 2 == 1 {
+            sum += st.tree[l];
+            l += 1;
+        }
+        if r % 2 == 1 {
+            r -= 1;
+            sum += st.tree[r];
+        }
+        l = l / 2;
+        r = r / 2;
+    }
+    return sum;
+}
+
+/// Create a `FenwickTree` of `n` elements initialized to `0` (clamped to >= 0).
+pub fn fenwick_new(n: i64) -> FenwickTree {
+    var count = n;
+    if count < 0 {
+        count = 0;
+    }
+    var f = FenwickTree {
+        tree: vec[],
+        len: count,
+    };
+    var i = 0;
+    while i <= count {
+        push(f.tree, 0);
+        i += 1;
+    }
+    return f;
+}
+
+/// Return the number of elements in `f`.
+pub fn fenwick_len(f: &FenwickTree) -> i64 {
+    return f.len;
+}
+
+/// Add `delta` to the element at 0-based `idx`.
+/// Returns `false` if `idx` is out of range.
+pub fn fenwick_add(f: &mut FenwickTree, idx: i64, delta: i64) -> bool {
+    if idx < 0 || idx >= f.len {
+        return false;
+    }
+    var i = idx + 1;
+    while i <= f.len {
+        f.tree[i] = f.tree[i] + delta;
+        i += i &(-i);
+    }
+    return true;
+}
+
+/// Return the sum of elements in the half-open prefix `[0, end)` (clamped to `0..=len`).
+pub fn fenwick_prefix_sum(f: &FenwickTree, end: i64) -> i64 {
+    var i = end;
+    if i <= 0 {
+        return 0;
+    }
+    if i > f.len {
+        i = f.len;
+    }
+    var sum = 0;
+    while i > 0 {
+        sum += f.tree[i];
+        i -= i &(-i);
+    }
+    return sum;
+}
+
+/// Return the sum of elements in the half-open range `[left, right)` (clamped to `0..=len`).
+/// Returns `0` if `left >= right`.
+pub fn fenwick_range_sum(f: &FenwickTree, left: i64, right: i64) -> i64 {
+    var l = left;
+    var r = right;
+    if l < 0 {
+        l = 0;
+    }
+    if r > f.len {
+        r = f.len;
+    }
+    if l >= r {
+        return 0;
+    }
+    return fenwick_prefix_sum(f, r) - fenwick_prefix_sum(f, l);
+}
+
+/// Return the value of the element at 0-based `idx`, or `None` if out of range.
+pub fn fenwick_get(f: &FenwickTree, idx: i64) -> Option[i64] {
+    if idx < 0 || idx >= f.len {
+        return Option[i64]::None;
+    }
+    return Option[i64]::Some(fenwick_prefix_sum(f, idx + 1) - fenwick_prefix_sum(f, idx));
+}
+
+pub fn binary_search_result_new(found: bool, index: i64) -> BinarySearchResult {
+    return BinarySearchResult {
+        found: found,
+        index: index,
+    };
+}
+
+pub fn binary_search_result_is_found(res: BinarySearchResult) -> bool {
+    return res.found;
+}
+
+pub fn binary_search_result_index(res: BinarySearchResult) -> i64 {
+    return res.index;
+}
+
+pub fn binary_search_i64(arr: &[i64; 8], target: i64) -> BinarySearchResult {
+    var low = 0;
+    var high = 7;
+    var found_idx = -1;
+    var is_found = false;
+    var done = false;
+
+    while !done {
+        if low > high {
+            done = true;
+        } else {
+            let mid = low + (high - low) / 2;
+            let val = arr[mid];
+            if val == target {
+                found_idx = mid;
+                is_found = true;
+                done = true;
+            } else if val < target {
+                low = mid + 1;
+            } else {
+                high = mid - 1;
+            }
+        }
+    }
+
+    if is_found {
+        return BinarySearchResult { found: true, index: found_idx };
+    }
+    return BinarySearchResult { found: false, index: low };
+}
+
+pub fn linear_find_i64(arr: &[i64; 8], target: i64) -> i64 {
+    var idx = 0;
+    while idx < 8 {
+        if arr[idx] == target {
+            return idx;
+        }
+        idx = idx + 1;
+    }
+    return -1;
+}
+
+pub fn queue_state8_new() -> QueueState8 {
+    return QueueState8 {
+        head: 0,
+        tail: 0,
+        count: 0,
+    };
+}
+
+pub fn queue_state8_len(q: QueueState8) -> i64 {
+    return q.count;
+}
+
+pub fn queue_state8_is_empty(q: QueueState8) -> bool {
+    return q.count == 0;
+}
+
+pub fn queue_state8_is_full(q: QueueState8) -> bool {
+    return q.count >= 8;
+}
+
+pub fn queue_state8_enqueue(q: QueueState8) -> QueueState8 {
+    if q.count < 8 {
+        return QueueState8 {
+            head: q.head,
+            tail: (q.tail + 1) % 8,
+            count: q.count + 1,
+        };
+    }
+    return q;
+}
+
+pub fn queue_state8_dequeue(q: QueueState8) -> QueueState8 {
+    if q.count > 0 {
+        return QueueState8 {
+            head: (q.head + 1) % 8,
+            tail: q.tail,
+            count: q.count - 1,
+        };
+    }
+    return q;
+}
+
+pub fn stack8_new() -> FixedStack8 {
+    return FixedStack8 { len: 0 };
+}
+
+pub fn stack8_len(s: FixedStack8) -> i64 {
+    return s.len;
+}
+
+pub fn stack8_is_empty(s: FixedStack8) -> bool {
+    return s.len == 0;
+}
+
+pub fn stack8_is_full(s: FixedStack8) -> bool {
+    return s.len >= 8;
+}
+
+pub fn stack8_push(s: FixedStack8) -> FixedStack8 {
+    if s.len < 8 {
+        return FixedStack8 { len: s.len + 1 };
+    }
+    return s;
+}
+
+pub fn stack8_pop(s: FixedStack8) -> FixedStack8 {
+    if s.len > 0 {
+        return FixedStack8 { len: s.len - 1 };
+    }
+    return s;
+}
+
+pub fn ring_create(cap: i64) -> RingCursor {
+    return RingCursor { head: 0, tail: 0, capacity: cap, count: 0 };
+}
+
+pub fn ring_is_empty(r: RingCursor) -> bool {
+    return r.count == 0;
+}
+
+pub fn ring_is_full(r: RingCursor) -> bool {
+    return r.count >= r.capacity;
+}
+
+pub fn ring_advance_head(r: RingCursor) -> RingCursor {
+    let next_head = (r.head + 1) % r.capacity;
+    return RingCursor {
+        head: next_head,
+        tail: r.tail,
+        capacity: r.capacity,
+        count: r.count + 1,
+    };
+}
+
+pub fn is_sorted_i64_8(arr: &[i64; 8]) -> bool {
+    var i = 0;
+    while i < 7 {
+        if arr[i] > arr[i + 1] {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+pub fn count_inversions_i64_8(arr: &[i64; 8]) -> i64 {
+    var count = 0;
+    var i = 0;
+    while i < 8 {
+        var j = i + 1;
+        while j < 8 {
+            if arr[i] > arr[j] {
+                count = count + 1;
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return count;
+}
+
+pub fn priority_weight(p: Priority) -> i64 {
+    var w = 0;
+    match p {
+        Priority::Idle => { w = 0; }
+        Priority::Low => { w = 10; }
+        Priority::Normal => { w = 50; }
+        Priority::High => { w = 80; }
+        Priority::Critical => { w = 100; }
+    }
+    return w;
+}
+
+pub fn priority_is_higher(a: Priority, b: Priority) -> bool {
+    return priority_weight(a) > priority_weight(b);
+}
+
+pub fn make_node[T](val: T) -> ListNode[T] {
+    return ListNode[T] { val: val, has_next: false };
+}
+
+pub fn node_value[T](node: ListNode[T]) -> T {
+    return node.val;
+}
+
+pub fn node_has_next[T](node: ListNode[T]) -> bool {
+    return node.has_next;
+}
+
+pub fn make_pair[A, B](a: A, b: B) -> Pair[A, B] {
+    return Pair[A, B] { first: a, second: b };
+}
+
+pub fn pair_first[A, B](p: Pair[A, B]) -> A {
+    return p.first;
+}
+
+pub fn pair_second[A, B](p: Pair[A, B]) -> B {
+    return p.second;
+}
+
+pub fn slice_len[T](s: SliceView[T]) -> i64 {
+    return s.len;
+}
+
+pub fn slice_is_empty[T](s: SliceView[T]) -> bool {
+    return s.len == 0;
+}

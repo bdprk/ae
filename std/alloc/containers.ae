@@ -1,4 +1,5 @@
-// std/alloc/map.ae
+// std/alloc/containers.ae
+// Consolidated from: map.ae, vector.ae, table.ae
 // A typed word-frequency counter over the language's map surface (P4.1).
 //
 // The language's `map` builtins (`map_new`, `map_inc`, `map_get`, `keys`)
@@ -6,9 +7,30 @@
 // counter, bump a word through a `&mut self` method, ask for one count,
 // and list the keys. The map's mutability lives in its header pointer, so
 // `bump` needs only `&mut self` — no separate exclusive map borrow exists.
+// A nominal growable vector over the language `Vec[T]` (Phase 4.1).
+// The builtin `Vec[T]` is the storage; this module gives it a nominal
+// container value with a `&mut self` mutation surface. It is intentionally
+// thin: the allocator/vector runtime is the same one the language builtins
+// use, so construction, push/pop and release have one implementation.
+// A nominal table over the language `Map[K, V]` (Phase 4.1).
+// `Table` owns its map header and exposes the basic surface through `self`
+// methods. The supported key/value families are the language map families
+// (`string` or `i64` keys; `i64`, `f64`, or `string` values).
 
 pub struct Counter {
     counts: map[string, i64],
+}
+
+/// A growable vector owning its elements.
+#[stable]
+pub struct Vector[T] {
+    items: Vec[T],
+}
+
+/// A table owning a `Map[K, V]`.
+#[stable]
+pub struct Table[K, V] {
+    data: Map[K, V],
 }
 
 impl Counter {
@@ -16,17 +38,14 @@ impl Counter {
     pub fn new() -> Counter {
         return Counter { counts: map_new() };
     }
-
     // Count one occurrence of `word`; the new count comes back.
     pub fn bump(&mut self, word: &string) -> i64 {
         return map_inc(self.counts, word, 1);
     }
-
     // Add `delta` occurrences at once.
     pub fn add(&mut self, word: &string, delta: i64) -> i64 {
         return map_inc(self.counts, word, delta);
     }
-
     // The count of `word`: 0 when absent (map_get's miss becomes a value).
     pub fn count(&self, word: &string) -> i64 {
         let got = map_get(self.counts, word);
@@ -35,7 +54,6 @@ impl Counter {
             IntResult::Err(reason) => { return 0; }
         }
     }
-
     // The total of every count (the token count behind the map).
     pub fn total(&self) -> i64 {
         var sum = 0;
@@ -45,7 +63,6 @@ impl Counter {
         }
         return sum;
     }
-
     // The `n` most frequent words, highest count first. A selection sort
     // over the key set compares counts (a strict `>` keeps equal counts in
     // the key set's byte order), then the first `n` entries copy into a
@@ -78,11 +95,50 @@ impl Counter {
         }
         return out;
     }
-
     // Sorted distinct words (the report order).
     pub fn words(&self) -> vec[string] {
         var names = keys(self.counts);
         sort(names);
         return names;
+    }
+}
+impl Vector[T] {
+    /// An empty vector.
+    pub fn new() -> Vector[T] {
+        return Vector[T] { items: Vec[] };
+    }
+    /// Append one element.
+    pub fn add(&mut self, value: T) -> () {
+        push(self.items, value);
+    }
+    /// Remove and release the last element.
+    pub fn remove_last(&mut self) -> () {
+        pop(self.items);
+    }
+    /// The number of elements.
+    pub fn length(&self) -> i64 {
+        return len(self.items);
+    }
+    /// Whether the vector is empty.
+    pub fn is_empty(&self) -> bool {
+        return len(self.items) == 0;
+    }
+}
+impl Table[K, V] {
+    /// The number of entries.
+    pub fn size(&self) -> i64 {
+        return len(self.data);
+    }
+    /// Whether `key` is present.
+    pub fn has(&self, key: K) -> bool {
+        return map_has(self.data, key);
+    }
+    /// Insert or overwrite one entry.
+    pub fn set(&mut self, key: K, value: V) -> () {
+        self.data[key] = value;
+    }
+    /// Remove `key`, returning whether it was present.
+    pub fn remove(&mut self, key: K) -> bool {
+        return map_remove(self.data, key);
     }
 }

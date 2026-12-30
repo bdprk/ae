@@ -1,11 +1,49 @@
-// std/core/bitset.ae
+// std/core/bits.ae
+// Consolidated from: bitset.ae, bitwise.ae, bit_reader.ae, byte_tag.ae, clz_ctz.ae
 // Growable bitset backed by 60-bit words in Vec[i64].
 // Zero raw pointers and zero OS or allocation-crate dependencies.
+// Core Bitwise Operator Traits (M1.4 / M1.7).
+//
+// The language operators `&`, `|`, `^`, `<<` and `>>` are lowered by the
+// compiler; these traits exist so generic code can require and call them by
+// name. The i64 implementations are the real operators, not arithmetic
+// stand-ins.
+// Zero-allocation bit-level bitstream decoder primitive.
+// Serialized type tag marker classification primitives for ae core.
+// Fast bitwise leading and trailing zeros count for positive i64 integers.
 
 /// Growable bitset storing bits in 60-bit `i64` words.
 pub struct BitSet {
     words: Vec[i64],
     num_bits: i64,
+}
+
+pub trait BitAnd {
+    fn bit_and(a: T, b: T) -> T;
+}
+
+pub trait BitOr {
+    fn bit_or(a: T, b: T) -> T;
+}
+
+pub trait BitXor {
+    fn bit_xor(a: T, b: T) -> T;
+}
+
+pub struct BitReaderState {
+    byte_offset: i64,
+    bit_offset: i64,
+    total_bits: i64,
+}
+
+pub enum SerializedTypeTag {
+    TagNull,
+    TagBool,
+    TagInt,
+    TagFloat,
+    TagString,
+    TagArray,
+    TagMap,
 }
 
 fn bitset_binop(a: &BitSet, b: &BitSet, op: i64) -> BitSet {
@@ -149,4 +187,118 @@ pub fn bitset_or(a: &BitSet, b: &BitSet) -> BitSet {
 /// Return a new `BitSet` containing the bitwise XOR of `a` and `b`.
 pub fn bitset_xor(a: &BitSet, b: &BitSet) -> BitSet {
     return bitset_binop(a, b, 2);
+}
+
+pub fn bit_reader_new(total_bytes: i64) -> BitReaderState {
+    return BitReaderState {
+        byte_offset: 0,
+        bit_offset: 0,
+        total_bits: total_bytes * 8,
+    };
+}
+
+pub fn bit_reader_consumed_bits(r: BitReaderState) -> i64 {
+    return r.byte_offset * 8 + r.bit_offset;
+}
+
+pub fn bit_reader_remaining_bits(r: BitReaderState) -> i64 {
+    let consumed = r.byte_offset * 8 + r.bit_offset;
+    if consumed >= r.total_bits {
+        return 0;
+    }
+    return r.total_bits - consumed;
+}
+
+pub fn bit_reader_advance(r: BitReaderState, bits: i64) -> BitReaderState {
+    let total = r.total_bits;
+    let new_consumed = (r.byte_offset * 8 + r.bit_offset) + bits;
+    var final_consumed = new_consumed;
+    if new_consumed > total {
+        final_consumed = total;
+    }
+    return BitReaderState {
+        byte_offset: final_consumed / 8,
+        bit_offset: final_consumed % 8,
+        total_bits: total,
+    };
+}
+
+pub fn type_tag_number(tag: SerializedTypeTag) -> i64 {
+    var num = 0;
+    match tag {
+        SerializedTypeTag::TagNull => { num = 0; }
+        SerializedTypeTag::TagBool => { num = 1; }
+        SerializedTypeTag::TagInt => { num = 2; }
+        SerializedTypeTag::TagFloat => { num = 3; }
+        SerializedTypeTag::TagString => { num = 4; }
+        SerializedTypeTag::TagArray => { num = 5; }
+        SerializedTypeTag::TagMap => { num = 6; }
+    }
+    return num;
+}
+
+pub fn type_tag_is_container(tag: SerializedTypeTag) -> bool {
+    var r = false;
+    match tag {
+        SerializedTypeTag::TagNull => {}
+        SerializedTypeTag::TagBool => {}
+        SerializedTypeTag::TagInt => {}
+        SerializedTypeTag::TagFloat => {}
+        SerializedTypeTag::TagString => {}
+        SerializedTypeTag::TagArray => { r = true; }
+        SerializedTypeTag::TagMap => { r = true; }
+    }
+    return r;
+}
+
+pub fn count_leading_zeros_i64(val: i64) -> i64 {
+    if val <= 0 {
+        return 64;
+    }
+    var v = val;
+    var count = 0;
+    // Positive i64 has up to 62 bits
+    var mask = 2305843009213693952; // 2^61
+    while mask > 0 {
+        if v >= mask {
+            return count;
+        }
+        count = count + 1;
+        mask = mask / 2;
+    }
+    return count;
+}
+
+pub fn count_trailing_zeros_i64(val: i64) -> i64 {
+    if val <= 0 {
+        return 64;
+    }
+    var v = val;
+    var count = 0;
+    while v % 2 == 0 {
+        count = count + 1;
+        v = v / 2;
+    }
+    return count;
+}
+
+impl BitAnd for i64 {
+    fn bit_and(a: i64, b: i64) -> i64 {
+        return a &b;
+    }
+}
+impl BitOr for i64 {
+    fn bit_or(a: i64, b: i64) -> i64 {
+        return a | b;
+    }
+}
+impl BitXor for i64 {
+    fn bit_xor(a: i64, b: i64) -> i64 {
+        return a ^ b;
+    }
+}
+impl BitOr for bool {
+    fn bit_or(a: bool, b: bool) -> bool {
+        return a || b;
+    }
 }

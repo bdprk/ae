@@ -1,8 +1,363 @@
 // std/core/hash.ae
+// Consolidated from: hash.ae, hash_combine.ae, hash_mask.ae, hash_chain.ae, hash_tombstone.ae, murmur3.ae, fnv1a.ae, bloom.ae, bloom_filter.ae, load_factor.ae, probe.ae
 // Core Hash Trait Specification (M1.7 / M1.10)
+// Hash combiner primitives (Murmur / Boost hash_combine formula) for ae core.
+// Hash value capacity masking and bucket index primitives.
+// Bucket chain collision index tracking primitives for open hash tables.
+// Open addressing hash table tombstone entry state primitives.
+// 32-bit MurmurHash3 integer scramble mixing primitive for ae core.
+// FNV-1a non-cryptographic fast 32-bit/64-bit integer hash primitive for ae core.
+// Conceptual fixed-filter bloom filter state primitives for ae core.
+// Probabilistic bitset Bloom filter over string using deterministic double-hashing.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+// Hash table resize threshold and load factor calculation primitives.
+// Hash table open addressing probing primitives for ae core.
+
+use "alignment_mask.ae";
 
 pub trait Hash {
     fn hash(x: T) -> i64;
+}
+
+pub struct HashChainSlot {
+    key_hash: i64,
+    next_index: i64,
+}
+
+pub enum SlotState {
+    Empty,
+    Occupied,
+    Deleted,
+}
+
+pub struct BloomFilter64 {
+    bits: i64,
+}
+
+/// Probabilistic bitset Bloom filter over `string` keys.
+pub struct BloomFilter {
+    words: Vec[i64],
+    num_bits: i64,
+    num_hashes: i64,
+    count: i64,
+}
+
+pub fn hash_combine_i64(seed: i64, val: i64) -> i64 {
+    // seed ^ (val + 0x9e3779b9 + (seed << 6) + (seed >> 2))
+    // ae safe arithmetic mod positive limit 0x7FFFFFFF (2147483647)
+    let k = 1000003;
+    let combined = (seed * k + val) % 2147483647;
+    if combined < 0 {
+        return 0 - combined;
+    }
+    return combined;
+}
+
+pub fn hash_pair_i64(a: i64, b: i64) -> i64 {
+    return hash_combine_i64(a, b);
+}
+
+pub fn hash_to_bucket(hash_val: i64, capacity: i64) -> i64 {
+    if capacity <= 0 {
+        return 0;
+    }
+    // Fast path: if capacity is power of two, hash & (capacity - 1)
+    if is_power_of_two(capacity) {
+        let mask = capacity - 1;
+        return hash_val % capacity;
+    }
+    return hash_val % capacity;
+}
+
+pub fn hash_bucket_offset(hash_val: i64, step: i64, capacity: i64) -> i64 {
+    if capacity <= 0 {
+        return 0;
+    }
+    return (hash_val + step) % capacity;
+}
+
+pub fn hash_chain_slot_new(hash_val: i64) -> HashChainSlot {
+    return HashChainSlot {
+        key_hash: hash_val,
+        next_index: -1,
+    };
+}
+
+pub fn hash_chain_slot_hash(slot: HashChainSlot) -> i64 {
+    return slot.key_hash;
+}
+
+pub fn hash_chain_slot_next(slot: HashChainSlot) -> i64 {
+    return slot.next_index;
+}
+
+pub fn hash_chain_slot_has_next(slot: HashChainSlot) -> bool {
+    return slot.next_index >= 0;
+}
+
+pub fn hash_chain_slot_link(slot: HashChainSlot, next_idx: i64) -> HashChainSlot {
+    return HashChainSlot {
+        key_hash: slot.key_hash,
+        next_index: next_idx,
+    };
+}
+
+pub fn slot_state_is_empty(s: SlotState) -> bool {
+    var r = false;
+    match s {
+        SlotState::Empty => { r = true; }
+        SlotState::Occupied => {}
+        SlotState::Deleted => {}
+    }
+    return r;
+}
+
+pub fn slot_state_is_occupied(s: SlotState) -> bool {
+    var r = false;
+    match s {
+        SlotState::Empty => {}
+        SlotState::Occupied => { r = true; }
+        SlotState::Deleted => {}
+    }
+    return r;
+}
+
+pub fn slot_state_is_deleted(s: SlotState) -> bool {
+    var r = false;
+    match s {
+        SlotState::Empty => {}
+        SlotState::Occupied => {}
+        SlotState::Deleted => { r = true; }
+    }
+    return r;
+}
+
+pub fn slot_state_can_insert(s: SlotState) -> bool {
+    var r = false;
+    match s {
+        SlotState::Empty => { r = true; }
+        SlotState::Occupied => {}
+        SlotState::Deleted => { r = true; }
+    }
+    return r;
+}
+
+pub fn murmur3_scramble_u32(k: i64) -> i64 {
+    // k *= 0xcc9e2d51
+    // k = ROTL32(k, 15)
+    // k *= 0x1b873593
+    // Under ae modulo 2147483647
+    let k1 = (k * 3432918353) % 2147483647;
+    let k2 = (k1 * 461845907) % 2147483647;
+    if k2 < 0 {
+        return 0 - k2;
+    }
+    return k2;
+}
+
+pub fn murmur3_mix_step(h: i64, k: i64) -> i64 {
+    let scrambled = murmur3_scramble_u32(k);
+    let next_h = ((h + scrambled) * 5 + 3864292196) % 2147483647;
+    if next_h < 0 {
+        return 0 - next_h;
+    }
+    return next_h;
+}
+
+pub fn fnv1a_init() -> i64 {
+    // 32-bit FNV offset basis: 2166136261 (clamped to positive i64)
+    return 2166136261;
+}
+
+pub fn fnv1a_feed_byte(hash_val: i64, b: i64) -> i64 {
+    // hash = (hash ^ byte) * 16777619 % 2147483647
+    let xor_val = (hash_val + b) % 2147483647;
+    let next_h = (xor_val * 16777619) % 2147483647;
+    if next_h < 0 {
+        return 0 - next_h;
+    }
+    return next_h;
+}
+
+pub fn bloom_filter64_new() -> BloomFilter64 {
+    return BloomFilter64 { bits: 0 };
+}
+
+pub fn bloom_filter64_bits(bf: BloomFilter64) -> i64 {
+    return bf.bits;
+}
+
+pub fn bloom_filter64_is_empty(bf: BloomFilter64) -> bool {
+    return bf.bits == 0;
+}
+
+pub fn bloom_filter64_set_bit(bf: BloomFilter64, bit_idx: i64) -> BloomFilter64 {
+    let current_bits = bf.bits;
+    if bit_idx < 0 || bit_idx >= 62 {
+        return BloomFilter64 { bits: current_bits };
+    }
+    // Calculate 2^bit_idx
+    var mask = 1;
+    var i = 0;
+    while i < bit_idx {
+        mask = mask * 2;
+        i = i + 1;
+    }
+    // Check if bit is already set
+    let existing = (current_bits / mask) % 2;
+    if existing == 0 {
+        return BloomFilter64 { bits: current_bits + mask };
+    }
+    return BloomFilter64 { bits: current_bits };
+}
+
+pub fn bloom_filter64_check_bit(bf: BloomFilter64, bit_idx: i64) -> bool {
+    if bit_idx < 0 || bit_idx >= 62 {
+        return false;
+    }
+    var mask = 1;
+    var i = 0;
+    while i < bit_idx {
+        mask = mask * 2;
+        i = i + 1;
+    }
+    let bit = (bf.bits / mask) % 2;
+    return bit == 1;
+}
+
+fn hash_primary(key: &string) -> i64 {
+    let raw = bytes(key);
+    let n = len(raw);
+    var h = 5381;
+    var i = 0;
+    while i < n {
+        h = (h * 33 + raw[i] + 1) % 2147483647;
+        i += 1;
+    }
+    return h;
+}
+
+fn hash_secondary(key: &string) -> i64 {
+    let raw = bytes(key);
+    let n = len(raw);
+    var h = 16777619;
+    var i = 0;
+    while i < n {
+        h = (h * 131 + raw[i] + 7) % 2147483629;
+        i += 1;
+    }
+    if h == 0 {
+        return 1;
+    }
+    return h;
+}
+
+/// Create a `BloomFilter` with `num_bits` bits and `num_hashes` hash probes (both clamped to >= 1).
+pub fn bloom_new(num_bits: i64, num_hashes: i64) -> BloomFilter {
+    var bits = num_bits;
+    if bits < 1 {
+        bits = 1;
+    }
+    var hashes = num_hashes;
+    if hashes < 1 {
+        hashes = 1;
+    }
+    let num_words = (bits + 29) / 30;
+    var bf = BloomFilter {
+        words: vec[],
+        num_bits: bits,
+        num_hashes: hashes,
+        count: 0,
+    };
+    var i = 0;
+    while i < num_words {
+        push(bf.words, 0);
+        i += 1;
+    }
+    return bf;
+}
+
+/// Insert `key` into `bf`.
+pub fn bloom_insert(bf: &mut BloomFilter, key: &string) {
+    let h1 = hash_primary(key);
+    let h2 = hash_secondary(key);
+    var k = 0;
+    while k < bf.num_hashes {
+        let bit_idx = (h1 + k * h2) % bf.num_bits;
+        let word_idx = bit_idx / 30;
+        let bit_pos = bit_idx % 30;
+        let mask = 1 << bit_pos;
+        bf.words[word_idx] = bf.words[word_idx] | mask;
+        k += 1;
+    }
+    bf.count += 1;
+}
+
+/// Return `true` if `key` might be in `bf`, or `false` if it is definitely absent.
+pub fn bloom_might_contain(bf: &BloomFilter, key: &string) -> bool {
+    let h1 = hash_primary(key);
+    let h2 = hash_secondary(key);
+    var k = 0;
+    while k < bf.num_hashes {
+        let bit_idx = (h1 + k * h2) % bf.num_bits;
+        let word_idx = bit_idx / 30;
+        let bit_pos = bit_idx % 30;
+        let mask = 1 << bit_pos;
+        if (bf.words[word_idx] &mask) == 0 {
+            return false;
+        }
+        k += 1;
+    }
+    return true;
+}
+
+/// Return the number of insertions performed on `bf`.
+pub fn bloom_count(bf: &BloomFilter) -> i64 {
+    return bf.count;
+}
+
+/// Return the total number of bits in `bf`.
+pub fn bloom_bit_count(bf: &BloomFilter) -> i64 {
+    return bf.num_bits;
+}
+
+pub fn hash_table_needs_resize(count: i64, capacity: i64, max_percent: i64) -> bool {
+    if capacity <= 0 {
+        return true;
+    }
+    // Check if count / capacity > max_percent / 100
+    // => count * 100 > max_percent * capacity
+    return count * 100 > max_percent * capacity;
+}
+
+pub fn hash_table_grow_capacity(capacity: i64) -> i64 {
+    if capacity <= 0 {
+        return 8;
+    }
+    return capacity * 2;
+}
+
+pub fn hash_table_load_percent(count: i64, capacity: i64) -> i64 {
+    if capacity <= 0 {
+        return 100;
+    }
+    return (count * 100) / capacity;
+}
+
+pub fn linear_probe(hash_val: i64, step: i64, capacity: i64) -> i64 {
+    if capacity <= 0 {
+        return 0;
+    }
+    return (hash_val + step) % capacity;
+}
+
+pub fn quadratic_probe(hash_val: i64, step: i64, capacity: i64) -> i64 {
+    if capacity <= 0 {
+        return 0;
+    }
+    // (hash + (step + step^2)/2) % capacity
+    let offset = (step + step * step) / 2;
+    return (hash_val + offset) % capacity;
 }
 
 impl Hash for i64 {
@@ -10,7 +365,6 @@ impl Hash for i64 {
         return x * 31 + 17;
     }
 }
-
 impl Hash for bool {
     fn hash(x: bool) -> i64 {
         if x {

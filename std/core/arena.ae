@@ -1,9 +1,48 @@
 // std/core/arena.ae
+// Consolidated from: arena.ae, arena_budget.ae, arena_freelist.ae, arena_guard.ae, arena_layout.ae, arena_mark.ae, arena_recycle.ae, arena_slab.ae
 // Core Region & Arena Offset Tracking (M1.4 / M2.4)
+// Memory allocation quota and budget accounting primitive for ae core.
+// Conceptual segregation free-list node tracking primitive for arena allocators.
+// Memory poison value and boundary guard primitives for allocators.
+// Core Arena chunk and layout calculation primitives.
+// Arena allocation watermark rewind checkpoint primitive for ae core.
+// Chunk recycling and generation tracking primitive for Arena allocators.
+// Conceptual slab allocation bin sizing state primitives for ae core.
 
 pub struct ArenaChunk {
     offset: i64,
     limit: i64,
+}
+
+pub struct MemoryBudget {
+    limit_bytes: i64,
+    allocated_bytes: i64,
+}
+
+pub struct FreeListNode {
+    block_offset: i64,
+    size: i64,
+}
+
+pub struct ArenaLayout {
+    align: i64,
+    size: i64,
+}
+
+pub struct ArenaWatermark {
+    offset: i64,
+}
+
+pub struct ChunkHeader {
+    chunk_id: i64,
+    generation: i64,
+    capacity: i64,
+}
+
+pub struct SlabBin {
+    slot_size: i64,
+    capacity: i64,
+    allocated: i64,
 }
 
 pub fn arena_chunk_new(limit: i64) -> ArenaChunk {
@@ -16,4 +55,209 @@ pub fn arena_chunk_remaining(c: ArenaChunk) -> i64 {
 
 pub fn arena_chunk_has_space(c: ArenaChunk, needed: i64) -> bool {
     return c.offset + needed <= c.limit;
+}
+
+pub fn memory_budget_new(limit: i64) -> MemoryBudget {
+    return MemoryBudget {
+        limit_bytes: limit,
+        allocated_bytes: 0,
+    };
+}
+
+pub fn memory_budget_limit(mb: MemoryBudget) -> i64 {
+    return mb.limit_bytes;
+}
+
+pub fn memory_budget_allocated(mb: MemoryBudget) -> i64 {
+    return mb.allocated_bytes;
+}
+
+pub fn memory_budget_remaining(mb: MemoryBudget) -> i64 {
+    if mb.limit_bytes >= mb.allocated_bytes {
+        return mb.limit_bytes - mb.allocated_bytes;
+    }
+    return 0;
+}
+
+pub fn memory_budget_can_allocate(mb: MemoryBudget, bytes_needed: i64) -> bool {
+    return mb.allocated_bytes + bytes_needed <= mb.limit_bytes;
+}
+
+pub fn memory_budget_record_alloc(mb: MemoryBudget, bytes_to_add: i64) -> MemoryBudget {
+    return MemoryBudget {
+        limit_bytes: mb.limit_bytes,
+        allocated_bytes: mb.allocated_bytes + bytes_to_add,
+    };
+}
+
+pub fn memory_budget_record_free(mb: MemoryBudget, bytes_to_remove: i64) -> MemoryBudget {
+    var next_alloc = mb.allocated_bytes - bytes_to_remove;
+    if next_alloc < 0 {
+        next_alloc = 0;
+    }
+    return MemoryBudget {
+        limit_bytes: mb.limit_bytes,
+        allocated_bytes: next_alloc,
+    };
+}
+
+pub fn free_list_node_new(offset: i64, size: i64) -> FreeListNode {
+    return FreeListNode {
+        block_offset: offset,
+        size: size,
+    };
+}
+
+pub fn free_list_node_offset(node: FreeListNode) -> i64 {
+    return node.block_offset;
+}
+
+pub fn free_list_node_size(node: FreeListNode) -> i64 {
+    return node.size;
+}
+
+pub fn free_list_node_can_fit(node: FreeListNode, req_size: i64) -> bool {
+    return node.size >= req_size;
+}
+
+pub fn free_list_node_split(node: FreeListNode, alloc_size: i64) -> FreeListNode {
+    if node.size > alloc_size {
+        return FreeListNode {
+            block_offset: node.block_offset + alloc_size,
+            size: node.size - alloc_size,
+        };
+    }
+    return FreeListNode {
+        block_offset: node.block_offset,
+        size: 0,
+    };
+}
+
+pub fn arena_guard_canary_value() -> i64 {
+    // 0xDEADBEEF (3735928559 % 2147483647) = 1588444912
+    return 1588444912;
+}
+
+pub fn arena_guard_is_valid_canary(val: i64) -> bool {
+    return val == arena_guard_canary_value();
+}
+
+pub fn arena_guard_check_bounds(offset: i64, size: i64, capacity: i64) -> bool {
+    if offset < 0 || size < 0 {
+        return false;
+    }
+    return offset + size <= capacity;
+}
+
+pub fn arena_layout_new(align: i64, size: i64) -> ArenaLayout {
+    var valid_align = align;
+    if valid_align <= 0 {
+        valid_align = 1;
+    }
+    return ArenaLayout {
+        align: valid_align,
+        size: size,
+    };
+}
+
+pub fn arena_layout_align_up(offset: i64, align: i64) -> i64 {
+    if align <= 1 {
+        return offset;
+    }
+    let rem = offset % align;
+    if rem == 0 {
+        return offset;
+    }
+    return offset + (align - rem);
+}
+
+pub fn arena_layout_fits(offset: i64, req_size: i64, align: i64, capacity: i64) -> bool {
+    let aligned_start = arena_layout_align_up(offset, align);
+    return aligned_start + req_size <= capacity;
+}
+
+pub fn arena_watermark_new(offset: i64) -> ArenaWatermark {
+    return ArenaWatermark { offset: offset };
+}
+
+pub fn arena_watermark_offset(mark: ArenaWatermark) -> i64 {
+    return mark.offset;
+}
+
+pub fn arena_watermark_can_rewind(mark: ArenaWatermark, current_offset: i64) -> bool {
+    return mark.offset <= current_offset;
+}
+
+pub fn chunk_header_new(id: i64, cap: i64) -> ChunkHeader {
+    return ChunkHeader {
+        chunk_id: id,
+        generation: 1,
+        capacity: cap,
+    };
+}
+
+pub fn chunk_header_id(ch: ChunkHeader) -> i64 {
+    return ch.chunk_id;
+}
+
+pub fn chunk_header_generation(ch: ChunkHeader) -> i64 {
+    return ch.generation;
+}
+
+pub fn chunk_header_capacity(ch: ChunkHeader) -> i64 {
+    return ch.capacity;
+}
+
+pub fn chunk_header_recycle(ch: ChunkHeader) -> ChunkHeader {
+    return ChunkHeader {
+        chunk_id: ch.chunk_id,
+        generation: ch.generation + 1,
+        capacity: ch.capacity,
+    };
+}
+
+pub fn slab_bin_new(size: i64, cap: i64) -> SlabBin {
+    return SlabBin {
+        slot_size: size,
+        capacity: cap,
+        allocated: 0,
+    };
+}
+
+pub fn slab_bin_slot_size(sb: SlabBin) -> i64 {
+    return sb.slot_size;
+}
+
+pub fn slab_bin_capacity(sb: SlabBin) -> i64 {
+    return sb.capacity;
+}
+
+pub fn slab_bin_allocated(sb: SlabBin) -> i64 {
+    return sb.allocated;
+}
+
+pub fn slab_bin_is_full(sb: SlabBin) -> bool {
+    return sb.allocated >= sb.capacity;
+}
+
+pub fn slab_bin_alloc_slot(sb: SlabBin) -> SlabBin {
+    if sb.allocated < sb.capacity {
+        return SlabBin {
+            slot_size: sb.slot_size,
+            capacity: sb.capacity,
+            allocated: sb.allocated + 1,
+        };
+    }
+    return sb;
+}
+
+pub fn slab_bin_free_slot(sb: SlabBin) -> SlabBin {
+    if sb.allocated > 0 {
+        return SlabBin {
+            slot_size: sb.slot_size,
+            capacity: sb.capacity,
+            allocated: sb.allocated - 1,
+        };
+    }
+    return sb;
 }

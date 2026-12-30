@@ -1,8 +1,147 @@
 // std/core/cell.ae
+// Consolidated from: ref.ae, clone.ae, cow_state.ae, rc_header.ae, uninit_guard.ae, cell.ae
+// Core Reference Counter State (M1.4 / M2.4)
+// Core Clone & Copy Trait Specification (M1.7)
+// Copy-On-Write (COW) buffer ownership state tracking primitive.
+// Reference count control block header primitive for ae allocators.
+// Uninitialized heap memory slot state guard primitive for ae allocators.
 // Core Cell & Interior Mutability Primitives (M1.4 / M2.5)
+
+pub struct RefCount {
+    strong: i64,
+    weak: i64,
+}
+
+pub trait Clone {
+    fn clone(x: T) -> T;
+}
+
+pub struct CowState {
+    is_owned: bool,
+    version: i64,
+}
+
+pub struct RcHeader {
+    strong_count: i64,
+    weak_count: i64,
+}
+
+pub enum SlotInitState {
+    Uninitialized,
+    Initialized,
+    MovedOut,
+}
 
 pub struct Cell[T] {
     value: T,
+}
+
+pub fn ref_count_new() -> RefCount {
+    return RefCount { strong: 1, weak: 0 };
+}
+
+pub fn ref_count_is_unique(rc: RefCount) -> bool {
+    return rc.strong == 1;
+}
+
+pub fn ref_count_inc_strong(rc: RefCount) -> RefCount {
+    return RefCount { strong: rc.strong + 1, weak: rc.weak };
+}
+
+pub fn cow_state_borrowed() -> CowState {
+    return CowState {
+        is_owned: false,
+        version: 0,
+    };
+}
+
+pub fn cow_state_owned() -> CowState {
+    return CowState {
+        is_owned: true,
+        version: 1,
+    };
+}
+
+pub fn cow_state_is_borrowed(s: CowState) -> bool {
+    return !s.is_owned;
+}
+
+pub fn cow_state_is_owned(s: CowState) -> bool {
+    return s.is_owned;
+}
+
+pub fn cow_state_version(s: CowState) -> i64 {
+    return s.version;
+}
+
+pub fn cow_state_to_mut(s: CowState) -> CowState {
+    if !s.is_owned {
+        return CowState {
+            is_owned: true,
+            version: 1,
+        };
+    }
+    return CowState {
+        is_owned: true,
+        version: s.version + 1,
+    };
+}
+
+pub fn rc_header_new() -> RcHeader {
+    return RcHeader {
+        strong_count: 1,
+        weak_count: 0,
+    };
+}
+
+pub fn rc_header_strong(h: RcHeader) -> i64 {
+    return h.strong_count;
+}
+
+pub fn rc_header_weak(h: RcHeader) -> i64 {
+    return h.weak_count;
+}
+
+pub fn rc_header_is_unique(h: RcHeader) -> bool {
+    return h.strong_count == 1;
+}
+
+pub fn rc_header_inc_strong(h: RcHeader) -> RcHeader {
+    return RcHeader {
+        strong_count: h.strong_count + 1,
+        weak_count: h.weak_count,
+    };
+}
+
+pub fn rc_header_dec_strong(h: RcHeader) -> RcHeader {
+    var next_c = h.strong_count - 1;
+    if next_c < 0 {
+        next_c = 0;
+    }
+    return RcHeader {
+        strong_count: next_c,
+        weak_count: h.weak_count,
+    };
+}
+
+pub fn slot_init_state_is_ready(s: SlotInitState) -> bool {
+    var r = false;
+    match s {
+        SlotInitState::Uninitialized => {}
+        SlotInitState::Initialized => { r = true; }
+        SlotInitState::MovedOut => {}
+    }
+    return r;
+}
+
+pub fn slot_init_state_can_write(s: SlotInitState) -> bool {
+    var r = false;
+    match s {
+        SlotInitState::Uninitialized => { r = true; }
+        SlotInitState::Initialized => {}
+        SlotInitState::MovedOut => { r = true; }
+    }
+    return r;
 }
 
 pub fn cell_new[T](val: T) -> Cell[T] {
@@ -15,4 +154,15 @@ pub fn cell_get[T](c: Cell[T]) -> T {
 
 pub fn cell_replace[T](c: Cell[T], new_val: T) -> Cell[T] {
     return Cell[T] { value: new_val };
+}
+
+impl Clone for i64 {
+    fn clone(x: i64) -> i64 {
+        return x;
+    }
+}
+impl Clone for bool {
+    fn clone(x: bool) -> bool {
+        return x;
+    }
 }
