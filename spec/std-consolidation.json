@@ -1,18 +1,429 @@
 {
-  "schema_version": 1,
-  "note": "Phase 5.1 std convergence plan: each group merges its members into the target module. Every removed member keeps a compatibility row in spec/std-path-map.txt.",
-  "groups": [
-    { "layer": "core", "target": "arena.ae", "members": ["arena_budget.ae", "arena_freelist.ae", "arena_guard.ae", "arena_layout.ae", "arena_mark.ae", "arena_recycle.ae", "arena_slab.ae"] },
-    { "layer": "core", "target": "bits.ae", "members": ["bitwise.ae", "bit_reader.ae", "bitset.ae", "clz_ctz.ae", "byte_tag.ae"] },
-    { "layer": "core", "target": "hash.ae", "members": ["hash_combine.ae", "hash_mask.ae", "hash_chain.ae", "hash_tombstone.ae", "murmur3.ae", "fnv1a.ae", "bloom.ae", "bloom_filter.ae", "load_factor.ae", "probe.ae"] },
-    { "layer": "core", "target": "crc.ae", "members": ["crc8.ae", "crc16.ae", "checksum.ae"] },
-    { "layer": "core", "target": "text.ae", "members": ["ascii.ae", "ascii_case.ae", "ascii_table.ae", "char_escape.ae", "char_predicate.ae", "escape.ae", "utf8.ae", "strview.ae", "hex.ae", "hex_printer.ae", "base64.ae"] },
-    { "layer": "core", "target": "num.ae", "members": ["math.ae", "num.ae", "fixed_point.ae", "rational.ae", "saturating.ae", "wrapping_math.ae", "int_formatter.ae", "exponential_decay.ae", "percentile.ae", "stats.ae", "ops.ae", "cmp.ae", "order.ae", "convert.ae"] },
-    { "layer": "core", "target": "collections.ae", "members": ["list.ae", "deque.ae", "queue.ae", "ring.ae", "stack.ae", "slice.ae", "iter.ae", "search.ae", "sort.ae", "tuple.ae", "priority.ae", "priority_queue.ae", "interval.ae", "segment_tree.ae", "fenwick.ae", "sparse_table.ae", "disjoint_set.ae", "trie.ae", "graph.ae", "matrix.ae"] },
-    { "layer": "core", "target": "cell.ae", "members": ["ref.ae", "clone.ae", "cow_state.ae", "rc_header.ae", "uninit_guard.ae", "cell.ae"] },
-    { "layer": "core", "target": "error.ae", "members": ["error_chain.ae", "status.ae"] },
-    { "layer": "core", "target": "endian.ae", "members": ["endian_safe.ae"] },
-    { "layer": "net", "target": "http.ae", "members": ["http_keepalive.ae", "http_pool.ae", "http_stream.ae"] },
-    { "layer": "alloc", "target": "containers.ae", "members": ["vector.ae", "map.ae", "table.ae"] }
-  ]
+ "schema_version": 1,
+ "note": "Phase 5.1 std consolidation: every current std module is merged into exactly one target module. Historical import paths keep resolving through spec/std-path-map.txt.",
+ "groups": [
+  {
+   "layer": "alloc",
+   "target": "allocator.ae",
+   "members": [
+    "alloc/bridge.ae",
+    "alloc/default.ae",
+    "alloc/fmt.ae",
+    "alloc/heap.ae"
+   ]
+  },
+  {
+   "layer": "alloc",
+   "target": "box.ae",
+   "members": [
+    "alloc/rc.ae"
+   ]
+  },
+  {
+   "layer": "alloc",
+   "target": "map.ae",
+   "members": [
+    "alloc/containers.ae",
+    "core/lru.ae",
+    "core/map_utils.ae",
+    "core/slot_map.ae"
+   ]
+  },
+  {
+   "layer": "alloc",
+   "target": "set.ae",
+   "members": [
+    "alloc/deque.ae",
+    "std/bitset.ae"
+   ]
+  },
+  {
+   "layer": "alloc",
+   "target": "string.ae",
+   "members": [
+    "alloc/bytes.ae",
+    "std/base64.ae",
+    "std/hex.ae"
+   ]
+  },
+  {
+   "layer": "alloc",
+   "target": "vec.ae",
+   "members": [
+    "core/vec_utils.ae",
+    "std/vec.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "collections.ae",
+   "members": [
+    "std/grid_2d.ae",
+    "std/ring_window.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "error.ae",
+   "members": [
+    "core/counter.ae",
+    "core/log.ae",
+    "core/maybe.ae",
+    "core/metric.ae",
+    "std/exit_code.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "fmt.ae",
+   "members": [
+    "core/timefmt.ae",
+    "std/size_fmt.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "fmt_num.ae",
+   "members": [
+    "std/fmt.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "hash.ae",
+   "members": [
+    "std/checksum.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "ini_text.ae",
+   "members": [
+    "std/ini.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "iter.ae",
+   "members": [
+    "core/backoff.ae",
+    "core/cursor.ae",
+    "core/ring_buffer.ae",
+    "core/sliding_window.ae",
+    "core/stream.ae",
+    "core/stream_chunk.ae",
+    "core/throttle.ae",
+    "std/pagination.ae",
+    "std/parse_list.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "math.ae",
+   "members": [
+    "std/math.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "mem.ae",
+   "members": [
+    "core/arena.ae",
+    "core/buffer.ae",
+    "core/builder_cap.ae",
+    "core/bump_alloc.ae",
+    "core/cell.ae",
+    "core/header.ae",
+    "core/heap.ae",
+    "core/pool_alloc.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "num.ae",
+   "members": [
+    "core/atomic.ae",
+    "core/rand.ae",
+    "core/simd_compare.ae",
+    "core/simd_dot.ae",
+    "core/simd_lane.ae",
+    "core/simd_shuffle.ae",
+    "core/state.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "ops.ae",
+   "members": [
+    "core/alignment_mask.ae",
+    "core/bits.ae",
+    "core/color.ae",
+    "core/crc.ae",
+    "core/endian.ae",
+    "core/flags.ae",
+    "core/leb128_decode.ae",
+    "core/radix.ae",
+    "core/varint.ae",
+    "core/varint_zigzag.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "parse.ae",
+   "members": [
+    "core/chunk_wire.ae",
+    "core/csv.ae",
+    "core/json.ae",
+    "core/json_value.ae",
+    "std/csv.ae",
+    "std/kv_lines.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "serde.ae",
+   "members": [
+    "core/ini.ae",
+    "core/toml.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "str.ae",
+   "members": [
+    "std/str.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "test.ae",
+   "members": [
+    "std/assert_utils.ae",
+    "std/test/fake_clock.ae",
+    "std/test/fake_io.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "text.ae",
+   "members": [
+    "core/edit_distance.ae",
+    "core/regex.ae",
+    "core/string_utils.ae",
+    "std/number_base.ae",
+    "std/text.ae",
+    "std/word_count.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "time.ae",
+   "members": [
+    "core/clock_ticks.ae",
+    "std/date_iso.ae",
+    "std/duration.ae",
+    "std/time.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "unicode.ae",
+   "members": [
+    "core/unicode_width.ae",
+    "core/utf8.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "url.ae",
+   "members": [
+    "core/ip.ae",
+    "core/mime.ae",
+    "core/uri.ae",
+    "std/net_addr.ae",
+    "std/percent_enc.ae",
+    "std/query_builder.ae",
+    "std/slug.ae",
+    "std/url.ae"
+   ]
+  },
+  {
+   "layer": "core",
+   "target": "version.ae",
+   "members": [
+    "core/semver.ae",
+    "core/uuid.ae",
+    "std/semver.ae",
+    "std/uuid_fmt.ae",
+    "std/version_range.ae"
+   ]
+  },
+  {
+   "layer": "os",
+   "target": "agent.ae",
+   "members": [
+    "std/agent.ae",
+    "std/agent_ratelimit.ae",
+    "std/jwt_inspect.ae",
+    "std/mcp.ae",
+    "std/oauth.ae",
+    "std/provider.ae"
+   ]
+  },
+  {
+   "layer": "os",
+   "target": "compress.ae",
+   "members": [
+    "std/deflate.ae",
+    "std/gzip.ae"
+   ]
+  },
+  {
+   "layer": "os",
+   "target": "env.ae",
+   "members": [
+    "std/dotenv.ae",
+    "std/env.ae",
+    "std/pipe_state.ae",
+    "std/proc.ae",
+    "std/process.ae",
+    "std/pty.ae"
+   ]
+  },
+  {
+   "layer": "os",
+   "target": "fs.ae",
+   "members": [
+    "core/io_adapter.ae",
+    "std/fs.ae",
+    "std/gitignore.ae"
+   ]
+  },
+  {
+   "layer": "os",
+   "target": "http.ae",
+   "members": [
+    "net/http.ae",
+    "std/content_encoding.ae",
+    "std/http.ae",
+    "std/https_client.ae"
+   ]
+  },
+  {
+   "layer": "os",
+   "target": "io.ae",
+   "members": [
+    "std/io.ae",
+    "std/io/file_reader.ae",
+    "std/io/reader.ae",
+    "std/io/writer.ae"
+   ]
+  },
+  {
+   "layer": "os",
+   "target": "json.ae",
+   "members": [
+    "std/json.ae"
+   ]
+  },
+  {
+   "layer": "os",
+   "target": "log.ae",
+   "members": [
+    "std/diff_lines.ae",
+    "std/log.ae",
+    "std/mask_secret.ae",
+    "std/validate.ae"
+   ]
+  },
+  {
+   "layer": "os",
+   "target": "markdown.ae",
+   "members": [
+    "std/markdown.ae",
+    "std/prompt_template.ae",
+    "std/template.ae"
+   ]
+  },
+  {
+   "layer": "os",
+   "target": "net.ae",
+   "members": [
+    "net/tcp.ae",
+    "net/tls.ae",
+    "net/udp.ae",
+    "std/socket.ae"
+   ]
+  },
+  {
+   "layer": "os",
+   "target": "path.ae",
+   "members": [
+    "core/glob.ae",
+    "core/path_parser.ae",
+    "core/path_utils.ae",
+    "std/filename_safe.ae",
+    "std/glob_match.ae",
+    "std/mime.ae",
+    "std/path.ae"
+   ]
+  },
+  {
+   "layer": "os",
+   "target": "sync.ae",
+   "members": [
+    "core/sync.ae",
+    "std/event_loop.ae",
+    "std/sync/arc.ae",
+    "std/sync/bits.ae",
+    "std/sync/cancel.ae",
+    "std/sync/chan.ae",
+    "std/sync/mutex.ae",
+    "std/sync/once.ae"
+   ]
+  },
+  {
+   "layer": "os",
+   "target": "sys.ae",
+   "members": [],
+   "keep": true
+  },
+  {
+   "layer": "os",
+   "target": "task.ae",
+   "members": [
+    "std/task/executor.ae",
+    "std/task/pool.ae",
+    "std/task/timer.ae"
+   ]
+  },
+  {
+   "layer": "os",
+   "target": "term.ae",
+   "members": [
+    "std/color_rgb.ae",
+    "std/pad_display.ae",
+    "std/progress_bar.ae",
+    "std/syntax_highlight.ae",
+    "std/table.ae",
+    "std/term.ae"
+   ]
+  },
+  {
+   "layer": "os",
+   "target": "tool.ae",
+   "members": [
+    "std/circuit_breaker.ae",
+    "std/cli_args.ae",
+    "std/cli_flags.ae",
+    "std/code_search.ae",
+    "std/cron_match.ae",
+    "std/edit_patch.ae",
+    "std/plugin.ae",
+    "std/rate_limit.ae",
+    "std/retry_backoff.ae",
+    "std/tool.ae"
+   ]
+  }
+ ]
 }

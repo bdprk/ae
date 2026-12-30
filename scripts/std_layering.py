@@ -44,6 +44,11 @@ DEFAULT_RANK = LAYERS["std"]
 VALID_STATUSES = ("frozen", "stable", "deprecated")
 SCHEMA_VERSION = 1
 
+# Phase 5.1 budget (roadmap: std <= 45 modules). The count is a ratchet that only
+# moves down: a new module needs a deliberate registry entry and a review, which
+# is what stops the one-idea-per-file growth this phase removed.
+MODULE_BUDGET = 45
+
 
 def layer_of(relative: Path) -> int:
     """Rank of a std file from its path below std/ (its first directory)."""
@@ -82,6 +87,13 @@ def check(std_root: Path = STD) -> List[str]:
     std_root = std_root.resolve()
     violations = []
     files = sorted(std_root.rglob("*.ae"))
+    if len(files) > MODULE_BUDGET:
+        violations.append(
+            f"std/ holds {len(files)} modules; the Phase 5.1 budget is {MODULE_BUDGET}. "
+            f"Merge into an existing domain family with "
+            f"`python scripts/merge_family.py --spec spec/std-consolidation.json --apply` "
+            f"rather than adding a micro-module."
+        )
     for file in files:
         relative = file.relative_to(std_root)
         source = file.read_text(encoding="utf-8")

@@ -354,7 +354,7 @@ pub fn url_is_valid(input: &string) -> bool {
 
 /// Look up the first query parameter matching `key` in `url.query`, returning
 /// its percent-decoded value when present.
-pub fn url_query_get(url: &Url, key: &string) -> Option[string] {
+pub fn url_struct_query_get(url: &Url, key: &string) -> Option[string] {
     if len(url.query) == 0 || len(key) == 0 {
         return Option[string]::None;
     }

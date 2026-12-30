@@ -52,7 +52,7 @@ fn class_matches(pat: &Vec[i64], start: i64, end: i64, c: i64) -> bool {
 /// exponential backtracking.
 /// Supports `*` (zero or more bytes), `?` (any single byte), and character
 /// classes `[abc]`, `[a-z]`, and `[!a-z]`.
-pub fn glob_match(pattern: &string, text: &string) -> bool {
+pub fn glob_pattern_match(pattern: &string, text: &string) -> bool {
     let pat = bytes(pattern);
     let txt = bytes(text);
     let plen = len(pat);
@@ -119,7 +119,7 @@ pub fn glob_filter(pattern: &string, items: &Vec[string]) -> Vec[string] {
     var i = 0;
     while i < n {
         let item = items[i];
-        if glob_match(pattern, item) {
+        if glob_pattern_match(pattern, item) {
             push(out, item);
         }
         i += 1;

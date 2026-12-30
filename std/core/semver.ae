@@ -4,15 +4,15 @@
 
 /// Parsed semantic version (`major.minor.patch`) with validity flag.
 /// When parsing fails, `valid` is `false` and numeric fields are `0`.
-pub struct SemVer {
+pub struct SemVerStrict {
     major: i64,
     minor: i64,
     patch: i64,
     valid: bool,
 }
 
-fn invalid_semver() -> SemVer {
-    return SemVer { major: 0, minor: 0, patch: 0, valid: false };
+fn invalid_semver() -> SemVerStrict {
+    return SemVerStrict { major: 0, minor: 0, patch: 0, valid: false };
 }
 
 fn parse_component(raw: &Vec[i64], start: i64, end: i64) -> i64 {
@@ -42,7 +42,7 @@ fn parse_component(raw: &Vec[i64], start: i64, end: i64) -> i64 {
 /// Parse a strict `major.minor.patch` semantic version string.
 /// Rejects leading zeros on multi-digit components, negative numbers,
 /// extra dot-separated segments, and non-numeric characters.
-pub fn semver_parse(text: &string) -> SemVer {
+pub fn semver_parse_strict(text: &string) -> SemVerStrict {
     let raw = bytes(text);
     let n = len(raw);
     var dot1 = -1;
@@ -71,17 +71,17 @@ pub fn semver_parse(text: &string) -> SemVer {
     if major_val < 0 || minor_val < 0 || patch_val < 0 {
         return invalid_semver();
     }
-    return SemVer { major: major_val, minor: minor_val, patch: patch_val, valid: true };
+    return SemVerStrict { major: major_val, minor: minor_val, patch: patch_val, valid: true };
 }
 
 /// Return `true` when `v` represents a valid non-negative semantic version.
-pub fn semver_is_valid(v: &SemVer) -> bool {
+pub fn semver_is_valid(v: &SemVerStrict) -> bool {
     return v.valid && v.major >= 0 && v.minor >= 0 && v.patch >= 0;
 }
 
 /// Compare two semantic versions, returning `-1` if `a < b`, `0` if `a == b`,
 /// or `1` if `a > b`. Invalid versions sort before valid ones.
-pub fn semver_compare(a: &SemVer, b: &SemVer) -> i64 {
+pub fn semver_compare(a: &SemVerStrict, b: &SemVerStrict) -> i64 {
     let a_ok = semver_is_valid(a);
     let b_ok = semver_is_valid(b);
     if !a_ok && !b_ok {
@@ -103,9 +103,9 @@ pub fn semver_compare(a: &SemVer, b: &SemVer) -> i64 {
 }
 
 /// Return `true` if `ver` satisfies the caret requirement `^req`.
-/// Follows SemVer caret rules: `^1.2.3` matches `>=1.2.3, <2.0.0`;
+/// Follows SemVerStrict caret rules: `^1.2.3` matches `>=1.2.3, <2.0.0`;
 /// `^0.2.3` matches `>=0.2.3, <0.3.0`; `^0.0.3` matches `==0.0.3`.
-pub fn semver_satisfies_caret(ver: &SemVer, req: &SemVer) -> bool {
+pub fn semver_satisfies_caret(ver: &SemVerStrict, req: &SemVerStrict) -> bool {
     if !semver_is_valid(ver) || !semver_is_valid(req) {
         return false;
     }
@@ -122,7 +122,7 @@ pub fn semver_satisfies_caret(ver: &SemVer, req: &SemVer) -> bool {
 }
 
 /// Format `v` as `"major.minor.patch"`, or `""` when `v` is invalid.
-pub fn semver_format(v: &SemVer) -> string {
+pub fn semver_format(v: &SemVerStrict) -> string {
     if !semver_is_valid(v) {
         return "";
     }

@@ -4,10 +4,10 @@ use "../../std/core/path_utils.ae";
 
 fn main() {
     let local = ipv4_new(127, 0, 0, 1);
-    assert(ipv4_is_loopback(local));
+    assert(ipv4_addr_is_loopback(local));
 
     let remote = ipv4_new(192, 168, 1, 1);
-    assert(!ipv4_is_loopback(remote));
+    assert(!ipv4_addr_is_loopback(remote));
 
     let remote_b = ipv4_new(192, 168, 1, 1);
     assert(ipv4_to_u32(remote_b) > 0);

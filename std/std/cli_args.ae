@@ -79,7 +79,7 @@ pub fn parse_args(argv: &Vec[string]) -> ParsedArgs {
 }
 
 /// Return `true` when flag `name` (without leading dashes) was set.
-pub fn has_flag(parsed: &ParsedArgs, name: &string) -> bool {
+pub fn args_has_flag(parsed: &ParsedArgs, name: &string) -> bool {
     match map_get(parsed.flags, name) {
         IntResult::Ok(v) => { return v != 0; }
         IntResult::Err(_) => { return false; }

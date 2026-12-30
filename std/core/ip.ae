@@ -12,7 +12,7 @@ pub fn ipv4_new(a: i64, b: i64, c: i64, d: i64) -> Ipv4Addr {
     return Ipv4Addr { a: a, b: b, c: c, d: d };
 }
 
-pub fn ipv4_is_loopback(ip: Ipv4Addr) -> bool {
+pub fn ipv4_addr_is_loopback(ip: Ipv4Addr) -> bool {
     return ip.a == 127;
 }
 

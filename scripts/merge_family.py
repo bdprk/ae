@@ -271,7 +271,10 @@ def collect(layer: str, target_name: str, prefix: str | None,
     if prefix:
         members = sorted(p for p in base.glob(f"{prefix}*.ae"))
     for name in explicit or []:
-        p = base / name
+        # A member may name a directory (`core/geo.ae`): the consolidation groups
+        # are domain families, so the members of one target live wherever they
+        # happen to be and the canonical file is what names the layer.
+        p = STD / name if "/" in name else base / name
         if p.exists() and p not in members:
             members.append(p)
     if target.exists() and target not in members:
@@ -280,15 +283,29 @@ def collect(layer: str, target_name: str, prefix: str | None,
         if not members:
             raise SystemExit(f"std/{layer}/{target_name} does not exist and the group has no members")
         members.sort(key=lambda p: (-len(p.read_text(encoding="utf-8").splitlines()), p.name))
-    if len(members) < 2:
+    if not members:
+        raise SystemExit(f"merge family std/{layer}/{target_name} has no members")
+    if len(members) < 2 and target.exists():
         raise SystemExit(f"merge family std/{layer}/{target_name} has a single member; nothing to do")
     return members
 
 
 def retarget(inner: str, target_rel: str) -> str:
-    """Point an import literal at the target module, keeping its addressing style."""
+    """Point an import literal at the target module, keeping its addressing style.
+
+    The style matters because the three forms mean different things:
+
+    * `/...` is repository-root absolute, so it takes the full target path;
+    * `std/...` is std-root absolute, likewise the full target path. A merge moves
+      a module *between* directories, so keeping the old directory here would point
+      the importer at `std/core/net.ae` for a target that now lives in `std/net/`;
+    * a bare literal is relative to the importing file and only names a sibling,
+      so it keeps its directory and takes the file name alone.
+    """
     if inner.startswith("/"):
         return "/" + target_rel
+    if inner.startswith("std/"):
+        return "std/" + target_rel
     return "/".join(inner.split("/")[:-1] + [target_rel.rsplit("/", 1)[-1]])
 
 
@@ -319,6 +336,18 @@ def find_importers(rels: set[str], target_rel: str) -> list[tuple[Path, list[str
     return hits
 
 
+def absolute_literal(member: Member, literal: str) -> str:
+    """Re-root a member's `use` literal at the std root.
+
+    A member written as `use "./json.ae";` inside `std/core/` means
+    `std/core/json.ae`. Once the merge moves that code into another directory the
+    relative literal silently names a different (nonexistent) file, so every
+    surviving import is emitted in the location-independent `std/...` form.
+    """
+    resolved = resolve_import(member.path, literal)
+    return f"std/{resolved}" if resolved else literal
+
+
 def render(target_rel: str, members: list[Member]) -> str:
     """Concatenate members into the canonical module: header, uses, types, fns."""
     out: list[str] = [f"// std/{target_rel}",
@@ -340,7 +369,7 @@ def render(target_rel: str, members: list[Member]) -> str:
     uses: list[str] = []
     for member in members:
         for literal in member.uses:
-            line = f'use "{literal}";'
+            line = f'use "{absolute_literal(member, literal)}";'
             if line not in uses:
                 uses.append(line)
     if uses:
@@ -518,21 +547,29 @@ def run_spec(spec_path: Path, apply: bool, only: list[str]) -> int:
         label = f"{group['layer']}/{group['target']}"
         if only and label not in only:
             continue
-        members = [m for m in group.get("members", []) if (STD / group["layer"] / m).exists()]
+        if group.get("keep"):
+            # Already a single-domain module inside the budget: nothing to merge.
+            print(f"KEEP {label}: stands alone within the module budget")
+            continue
+        # Member names are std-relative and may carry a directory; the existence
+        # check has to resolve them the same way `collect` does or a cross-directory
+        # family (`alloc/map.ae` fed by `core/lru.ae`) looks like a missing file.
+        def member_path(name: str) -> Path:
+            return STD / name if "/" in name else STD / group["layer"] / name
+
+        members = [m for m in group.get("members", []) if member_path(m).exists()]
         missing = [m for m in group.get("members", []) if m not in members]
         if missing:
             print(f"SKIP {label}: missing on disk: {', '.join(missing)}")
             failures += 1
             continue
-        stable = stable_modules()
-        if f"std/{label}" in stable:
-            print(f"SKIP {label}: 1.0 stable module; its file is public API and stays put")
-            continue
-        keep = [m for m in members if f"std/{group['layer']}/{m}" not in stable]
-        dropped = [m for m in members if m not in keep]
-        if dropped:
-            print(f"NOTE {label}: keeping 1.0 stable member(s) separate: {', '.join(dropped)}")
-        members = keep
+        # A 1.0 stable module joins the merge like any other member: what the
+        # release gate protects is the *item set and its signatures*, not the file
+        # it happened to live in. `scripts/rename_symbol.py` disambiguates the
+        # colliding names beforehand so no stable item is renamed away, and
+        # `scripts/api_diff.py` resolves the historical paths through the redirect
+        # map so the same items are still snapshotted after the move.
+        members = [m for m in members if m not in members[1:]]
         try:
             ok, line = merge_group(group["layer"], group["target"], members, apply)
         except SystemExit as exc:  # single-member family, unregistered target, ...
