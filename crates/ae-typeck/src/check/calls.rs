@@ -47,26 +47,44 @@ impl Checker<'_> {
         values: &[Expr],
         span: &Span,
     ) -> Result<Option<(TyId, K)>, String> {
+        enum Output {
+            Plain(T),
+            Vector(T),
+            Fallible(T),
+        }
+        use Output::*;
+        let int = T::Int(IntTy::I64);
         let (op, strings, indices, result) = match name {
-            "contains" => ("contains", 2, 0, T::Bool),
-            "starts_with" => ("starts_with", 2, 0, T::Bool),
-            "ends_with" => ("ends_with", 2, 0, T::Bool),
-            "trim" => ("trim", 1, 0, T::Str),
-            "replace" => ("replace", 3, 0, T::Str),
-            "repeat" => ("repeat", 1, 1, T::Str),
-            "slice" => ("slice", 1, 2, T::Str),
-            "utf8_len" => ("utf8_len", 1, 0, T::Int(IntTy::I64)),
-            "utf8_prefix" => ("utf8_prefix", 1, 1, T::Str),
-            "split" | "lines" | "bytes" => {
-                let (op, arity, elem) = match name {
-                    "split" => ("split", 2, T::Str),
-                    "lines" => ("lines", 1, T::Str),
-                    _ => ("bytes", 1, T::Int(IntTy::I64)),
-                };
-                let element = self.ctx.intern(elem);
-                let vector = self.ctx.mk_vector(element);
-                (op, arity, 0, self.ctx.kind(vector))
-            }
+            "contains" => ("contains", 2, 0, Plain(T::Bool)),
+            "starts_with" => ("starts_with", 2, 0, Plain(T::Bool)),
+            "ends_with" => ("ends_with", 2, 0, Plain(T::Bool)),
+            "trim" => ("trim", 1, 0, Plain(T::Str)),
+            "replace" => ("replace", 3, 0, Plain(T::Str)),
+            "repeat" => ("repeat", 1, 1, Plain(T::Str)),
+            "slice" => ("slice", 1, 2, Plain(T::Str)),
+            "utf8_len" => ("utf8_len", 1, 0, Plain(int)),
+            "utf8_prefix" => ("utf8_prefix", 1, 1, Plain(T::Str)),
+            "split" => ("split", 2, 0, Vector(T::Str)),
+            "lines" => ("lines", 1, 0, Vector(T::Str)),
+            "bytes" => ("bytes", 1, 0, Vector(int)),
+            "parse_int" => ("parse_int", 1, 0, Fallible(int)),
+            "parse_f64" => ("parse_f64", 1, 0, Plain(T::Float(ae_ty::FloatTy::F64))),
+            "find" => ("find", 2, 0, Fallible(int)),
+            "count_lines_with" => ("count_lines_with", 2, 0, Plain(int)),
+            "path_join" => ("path_join", 2, 0, Plain(T::Str)),
+            "path_name" => ("path_name", 1, 0, Plain(T::Str)),
+            "path_parent" => ("path_parent", 1, 0, Plain(T::Str)),
+            "path_is_dir" => ("path_is_dir", 1, 0, Plain(T::Bool)),
+            "path_exists" => ("path_exists", 1, 0, Plain(T::Bool)),
+            "try_read_file" => ("read_file", 1, 0, Fallible(T::Str)),
+            "try_read_link" => ("read_link", 1, 0, Fallible(T::Str)),
+            "try_real_path" => ("real_path", 1, 0, Fallible(T::Str)),
+            "try_write_file" => ("write_file", 2, 0, Fallible(int)),
+            "try_append_file" => ("append_file", 2, 0, Fallible(int)),
+            "env" => ("env", 1, 0, Fallible(T::Str)),
+            "cwd" => ("cwd", 0, 0, Fallible(T::Str)),
+            "write_stdout" => ("write_stdout", 1, 0, Plain(int)),
+            "write_stderr" => ("write_stderr", 1, 0, Plain(int)),
             _ => return Ok(None),
         };
         if values.len() != strings + indices {
@@ -90,7 +108,19 @@ impl Checker<'_> {
                 args.push(value);
             }
         }
-        let ty = self.ctx.intern(result);
+        let ty = match result {
+            Plain(kind) => self.ctx.intern(kind),
+            Vector(kind) => {
+                let element = self.ctx.intern(kind);
+                self.ctx.mk_vector(element)
+            }
+            Fallible(kind) => {
+                let success = self.ctx.intern(kind);
+                self.instances
+                    .records
+                    .builtin_result(&mut self.ctx, success)?
+            }
+        };
         Ok(Some((ty, self.runtime_call(op, args, ty, span))))
     }
 
@@ -251,30 +281,6 @@ impl Checker<'_> {
             && let Some(call) = self.text_builtin(name, values, span)?
         {
             return Ok(call);
-        }
-        if let V::Name(name) = &f.kind
-            && matches!(name.as_str(), "parse_int" | "parse_f64")
-            && !self.locals.contains_key(name)
-            && !self.module.visible.contains_key(name)
-        {
-            let [input] = values else {
-                return Err(format!("{name} expects one argument"));
-            };
-            let value = self.expr(input)?;
-            if !self.string_like(value.ty) {
-                return Err(format!("{name} expects a string or string view"));
-            }
-            let arg = self.as_string_view(value);
-            let (func, ty) = if name == "parse_int" {
-                let int = self.ctx.intern(T::Int(IntTy::I64));
-                (
-                    "parse_int",
-                    self.instances.records.builtin_result(&mut self.ctx, int)?,
-                )
-            } else {
-                ("parse_f64", self.ctx.intern(T::Float(ae_ty::FloatTy::F64)))
-            };
-            return Ok((ty, self.runtime_call(func, vec![arg], ty, span)));
         }
         if let V::Name(name) = &f.kind
             && name == "to_string"

@@ -1295,6 +1295,57 @@ fn owned_vectors_reject_inconsistent_elements_and_indices() {
 }
 
 #[test]
+fn owned_text_paths_and_search_match_across_backends() {
+    verify_owned_fixtures(&["write_stdout"]);
+    let bodies = compile(
+        r#"
+        fn main() {
+            let path = path_join("folder", "note.txt");
+            print(path_name(path));
+            print(path_parent(path));
+            print(count_lines_with("abc\nxyz\nabc", "a"));
+            match find(path, "note") {
+                IntResult::Ok(n) => { print(n); }
+                IntResult::Err(_) => { print("missing"); }
+            }
+            match find(path, "absent") {
+                IntResult::Ok(_) => { print("unexpected"); }
+                IntResult::Err(_) => { print("missing"); }
+            }
+        }
+    "#,
+    );
+    verify_main_output("paths", &bodies, "note.txt\nfolder\n2\n7\nmissing\n");
+}
+
+#[test]
+fn owned_text_file_results_match_across_backends() {
+    let path = std::env::temp_dir().join(format!("ae-text-{}.txt", std::process::id()));
+    let src = r#"
+        fn main() {
+            let p = "FILE_PATH";
+            match try_write_file(p, "abc") {
+                WriteResult::Ok(n) => { print(n); }
+                WriteResult::Err(_) => { print("write error"); }
+            }
+            match try_append_file(p, "def") {
+                WriteResult::Ok(n) => { print(n); }
+                WriteResult::Err(_) => { print("append error"); }
+            }
+            assert(path_exists(p));
+            assert(!path_is_dir(p));
+            match try_read_file(p) {
+                ReadResult::Ok(s) => { print(s); }
+                ReadResult::Err(_) => { print("read error"); }
+            }
+        }
+    "#
+    .replace("FILE_PATH", &path.to_string_lossy().replace('\\', "/"));
+    verify_main_output("files", &compile(&src), "3\n3\nabcdef\n");
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn owned_text_builtins_read_strings_and_views_across_backends() {
     let bodies = compile(
         r#"
