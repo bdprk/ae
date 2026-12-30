@@ -21,7 +21,7 @@
     "core/time.ae": {"layer": "core", "status": "frozen", "lines": 429},
     "core/utf8.ae": {"layer": "core", "status": "frozen", "lines": 119},
     "os/cli.ae": {"layer": "os", "status": "frozen", "lines": 165},
-    "os/codec.ae": {"layer": "os", "status": "frozen", "lines": 1511},
+    "os/codec.ae": {"layer": "os", "status": "frozen", "lines": 1529},
     "os/env.ae": {"layer": "os", "status": "frozen", "lines": 153},
     "os/error.ae": {"layer": "os", "status": "frozen", "lines": 280},
     "os/fmt.ae": {"layer": "os", "status": "frozen", "lines": 334},

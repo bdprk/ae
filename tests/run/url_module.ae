@@ -44,19 +44,19 @@ fn main() {
 
     match parse_url("https://example.com/search?q=hello%20world&tag=ae&empty=") {
         UrlResult::Ok(u) => {
-            match url_query_get(&u, "q") {
+            match url_struct_query_get(&u, "q") {
                 Option::Some(v) => { print("q=" + v); }
                 Option::None => { print("q=none"); }
             }
-            match url_query_get(&u, "tag") {
+            match url_struct_query_get(&u, "tag") {
                 Option::Some(v) => { print("tag=" + v); }
                 Option::None => { print("tag=none"); }
             }
-            match url_query_get(&u, "empty") {
+            match url_struct_query_get(&u, "empty") {
                 Option::Some(v) => { print("empty=[" + v + "]"); }
                 Option::None => { print("empty=none"); }
             }
-            match url_query_get(&u, "missing") {
+            match url_struct_query_get(&u, "missing") {
                 Option::Some(v) => { print("missing=" + v); }
                 Option::None => { print("missing=none"); }
             }

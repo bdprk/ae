@@ -19,7 +19,7 @@ fn main() {
     print(index_of(&words, "b"));
     print(count_value(&words, "a"));
     print(sum_i64(&nums));
-    match min_i64(&nums) {
+    match min_i64_in(&nums) {
         Option::Some(value) => { print(value); }
         Option::None => { print(0); }
     }
@@ -76,7 +76,7 @@ fn main() {
         Option::Some(value) => { print(value); }
         Option::None => { print(0.0); }
     }
-    match min_i64(&empty) {
+    match min_i64_in(&empty) {
         Option::Some(value) => { print(value); }
         Option::None => { print("none"); }
     }

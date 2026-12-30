@@ -2038,7 +2038,7 @@ pub fn lru_put(c: &mut LruCache, key: &string, val: &string) {
 }
 
 /// The i64 value for `key`, or `fallback` when the key is absent.
-pub fn int_or(m: &Map[string, i64], key: &string, fallback: i64) -> i64 {
+pub fn map_int_or (m: &Map[string, i64], key: &string, fallback: i64) -> i64 {
     match map_get(m, key) {
         IntResult::Ok(value) => { return value; }
         IntResult::Err(_) => { return fallback; }
@@ -2340,7 +2340,7 @@ fn arg_extremum[T: Ord](values: &Vec[T], which: Extremum) -> i64 {
 }
 
 /// The smallest element, or None when the vector is empty.
-pub fn min_i64(values: &Vec[i64]) -> Option[i64] {
+pub fn min_i64_in (values: &Vec[i64]) -> Option[i64] {
     return extremum[i64](values, Extremum::Least);
 }
 

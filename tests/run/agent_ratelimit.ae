@@ -1,7 +1,7 @@
 use "../../std/os/tool.ae";
 
 fn main() {
-    var b = bucket_new(5, 2, 1000);
+    var b = tool_bucket_new(5, 2, 1000);
     print(bucket_try_acquire(&mut b, 3, 1000));
     print(b.tokens == 2);
     print(!bucket_try_acquire(&mut b, 3, 1000));

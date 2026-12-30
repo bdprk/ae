@@ -1288,6 +1288,24 @@ pub fn hex_decode(text: &string) -> ReadResult {
 
 /// Compare two `SemVer` values: returns `-1` if `a < b`, `0` if equal, `1` if `a > b`.
 #[stable]
+/// Return `true` if `ver` satisfies the caret requirement `^req`.
+/// Follows SemVer caret rules: `^1.2.3` matches `>=1.2.3, <2.0.0`;
+/// `^0.2.3` matches `>=0.2.3, <0.3.0`; `^0.0.3` matches `==0.0.3`.
+pub fn semver_caret_ok(ver: SemVer, req: SemVer) -> bool {
+    if !semver_valid(ver) || !semver_valid(req) {
+        return false;
+    }
+    if semver_cmp(ver, req) < 0 {
+        return false;
+    }
+    if req.major > 0 {
+        return ver.major == req.major;
+    }
+    if req.minor > 0 {
+        return ver.major == 0 && ver.minor == req.minor;
+    }
+    return ver.major == 0 && ver.minor == 0 && ver.patch == req.patch;
+}
 pub fn semver_cmp(a: SemVer, b: SemVer) -> i64 {
     if a.major != b.major {
         if a.major < b.major { return -1; }

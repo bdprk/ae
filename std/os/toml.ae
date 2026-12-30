@@ -70,7 +70,7 @@ pub fn lookup(config: &map[string, string], section: &string, key: &string) -> R
 
 /// The value as an integer, or `fallback` when it is absent or not a number.
 #[stable]
-pub fn toml_int_or(config: &map[string, string], section: &string, key: &string, fallback: i64) -> i64 {
+pub fn int_or (config: &map[string, string], section: &string, key: &string, fallback: i64) -> i64 {
     let got = lookup(config, section, key);
     match got {
         ReadResult::Ok(text) => {

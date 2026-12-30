@@ -440,7 +440,7 @@ pub fn reader_new(src: string, chunk_size: i64, buf_cap: i64) -> ByteReader {
 
 /// The smaller of `a` and `b`.
 #[stable]
-pub fn io_min_i64(a: i64, b: i64) -> i64 {
+pub fn min_i64 (a: i64, b: i64) -> i64 {
     if a < b { return a; }
     return b;
 }
@@ -451,14 +451,14 @@ pub fn io_min_i64(a: i64, b: i64) -> i64 {
 pub fn reader_read(r: &mut ByteReader, max_bytes: i64) -> string {
     if max_bytes <= 0 { return ""; }
     if r.buf_pos < len(r.buf) {
-        let take = io_min_i64(len(r.buf) - r.buf_pos, io_min_i64(max_bytes, r.chunk));
+        let take = min_i64(len(r.buf) - r.buf_pos, min_i64(max_bytes, r.chunk));
         let out = "" + slice(r.buf, r.buf_pos, r.buf_pos + take);
         r.buf_pos = r.buf_pos + take;
         return out;
     }
     let rem = len(r.src) - r.src_pos;
     if rem <= 0 { return ""; }
-    let take = io_min_i64(rem, io_min_i64(max_bytes, r.chunk));
+    let take = min_i64(rem, min_i64(max_bytes, r.chunk));
     let out = "" + slice(r.src, r.src_pos, r.src_pos + take);
     r.src_pos = r.src_pos + take;
     return out;
@@ -476,7 +476,7 @@ pub fn reader_read_line(r: &mut ByteReader) -> string {
             r.buf_pos = 0;
             let rem = len(r.src) - r.src_pos;
             if rem <= 0 { break; }
-            let n = io_min_i64(rem, io_min_i64(r.chunk, r.bcap));
+            let n = min_i64(rem, min_i64(r.chunk, r.bcap));
             r.buf = "" + slice(r.src, r.src_pos, r.src_pos + n);
             r.src_pos = r.src_pos + n;
         }
@@ -516,14 +516,14 @@ impl ByteReader {
     pub fn read(&mut self, max_bytes: i64) -> string {
         if max_bytes <= 0 { return ""; }
         if self.buf_pos < len(self.buf) {
-            let take = io_min_i64(len(self.buf) - self.buf_pos, io_min_i64(max_bytes, self.chunk));
+            let take = min_i64(len(self.buf) - self.buf_pos, min_i64(max_bytes, self.chunk));
             let out = "" + slice(self.buf, self.buf_pos, self.buf_pos + take);
             self.buf_pos = self.buf_pos + take;
             return out;
         }
         let rem = len(self.src) - self.src_pos;
         if rem <= 0 { return ""; }
-        let take = io_min_i64(rem, io_min_i64(max_bytes, self.chunk));
+        let take = min_i64(rem, min_i64(max_bytes, self.chunk));
         let out = "" + slice(self.src, self.src_pos, self.src_pos + take);
         self.src_pos = self.src_pos + take;
         return out;
@@ -539,7 +539,7 @@ impl ByteReader {
                 self.buf_pos = 0;
                 let rem = len(self.src) - self.src_pos;
                 if rem <= 0 { break; }
-                let n = io_min_i64(rem, io_min_i64(self.chunk, self.bcap));
+                let n = min_i64(rem, min_i64(self.chunk, self.bcap));
                 self.buf = "" + slice(self.src, self.src_pos, self.src_pos + n);
                 self.src_pos = self.src_pos + n;
             }
