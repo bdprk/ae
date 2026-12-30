@@ -369,7 +369,10 @@ impl<'a> Lower<'a> {
                         self.current = target;
                     }
                     _ => {
+                        let mark = self.cleanups.len();
                         self.operand(v)?;
+                        self.release_from(mark, &v.span)?;
+                        self.cleanups.truncate(mark);
                     }
                 },
                 _ => return Err("unsupported THIR statement".into()),

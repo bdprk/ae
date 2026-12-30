@@ -188,9 +188,20 @@ impl<'a> Lower<'a> {
                 let view = intrinsic == Some("string_view");
                 let borrowed = matches!(
                     intrinsic,
-                    Some("print" | "str_eq" | "str_ne" | "slice_view" | "vec_index")
+                    Some("print" | "str_eq" | "str_ne" | "slice_view" | "vec_index" | "vec_check")
                 );
-                let push = intrinsic == Some("vec_push");
+                let edits_vector = matches!(
+                    intrinsic,
+                    Some(
+                        "vec_push"
+                            | "vec_pop"
+                            | "vec_insert"
+                            | "vec_remove_at"
+                            | "vec_store"
+                            | "sort"
+                            | "reverse"
+                    )
+                );
                 let mark = self.cleanups.len();
                 let args = args
                     .iter()
@@ -198,7 +209,7 @@ impl<'a> Lower<'a> {
                     .map(|(i, v)| {
                         // string_view may refer to an owned temporary. Its
                         // owner must survive until the enclosing call returns.
-                        if borrowed || view || (push && i == 0) {
+                        if borrowed || view || (edits_vector && i == 0) {
                             self.operand(v)
                         } else {
                             self.moving(v)

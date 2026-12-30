@@ -201,7 +201,62 @@ impl Checker<'_> {
                     }
                 }
                 Stmt::Assign(dst, operator, e) => {
-                    let place = self.expr(dst)?;
+                    let place = if let V::Index(base, idx) = &dst.kind {
+                        let base = self.expr(base)?;
+                        let int = self.ctx.intern(T::Int(IntTy::I64));
+                        let index = self.expr_with_expected(idx, Some(int))?;
+                        let span = self.span(&dst.span)?;
+                        if let Some(element) = self.ctx.vector_element(base.ty) {
+                            if operator.is_some() {
+                                return Err(
+                                    "compound assignment to vector elements is unsupported".into(),
+                                );
+                            }
+                            if !self.writable(&base) {
+                                return Err("assignment target is not mutable".into());
+                            }
+                            // Check once before evaluating the RHS. A writable vector
+                            // place has no effectful receiver to evaluate twice.
+                            let checked = ThirExpr {
+                                ty: int,
+                                kind: self.runtime_call(
+                                    "vec_check",
+                                    vec![base.clone(), index],
+                                    int,
+                                    &span,
+                                ),
+                                span: span.clone(),
+                            };
+                            let value = self.vector_value(e, Some(element))?;
+                            let kind = self.runtime_call(
+                                "vec_store",
+                                vec![base, checked, value],
+                                element,
+                                &span,
+                            );
+                            stmts.push(ThirStmt::Expr(ThirExpr {
+                                ty: element,
+                                span,
+                                kind,
+                            }));
+                            continue;
+                        }
+                        let T::Array(element, _) = self.ctx.kind(base.ty) else {
+                            return Err(
+                                "indexed assignment requires an array or mutable vector".into()
+                            );
+                        };
+                        ThirExpr {
+                            ty: element,
+                            span,
+                            kind: K::Index {
+                                base: Box::new(base),
+                                index: Box::new(index),
+                            },
+                        }
+                    } else {
+                        self.expr(dst)?
+                    };
                     if !self.writable(&place) {
                         return Err("assignment target is not mutable".into());
                     }
@@ -248,12 +303,16 @@ impl Checker<'_> {
                     })
                 }
                 Stmt::Effect(expr) => {
-                    let value = self.expr(expr)?;
-                    if !matches!(value.kind, K::Call { .. }) {
-                        return Err("expected a call statement".into());
+                    if let Some(edit) = self.vector_edit(expr)? {
+                        ThirStmt::Expr(edit)
+                    } else {
+                        let value = self.expr(expr)?;
+                        if !matches!(value.kind, K::Call { .. }) {
+                            return Err("expected a call statement".into());
+                        }
+                        self.expect(unit, &value)?;
+                        ThirStmt::Expr(value)
                     }
-                    self.expect(unit, &value)?;
-                    ThirStmt::Expr(value)
                 }
                 Stmt::Defer(items, range) => {
                     let saved = (self.loop_depth, self.in_defer);

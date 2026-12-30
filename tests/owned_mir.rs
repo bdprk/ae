@@ -1178,6 +1178,79 @@ fn owned_vectors_default_to_i64_and_copy_string_views() {
 }
 
 #[test]
+fn owned_vectors_edit_in_place_and_discard_removed_values() {
+    let bodies = compile(
+        r#"
+        struct Bag { items: Vec[string] }
+        fn main() {
+            var numbers = vec[1, 3];
+            insert(numbers, 1, 2);
+            insert(numbers, len(numbers), 4);
+            remove_at(numbers, 0);
+            pop(numbers);
+            print(numbers[0]);
+            print(numbers[1]);
+            var bag = Bag { items: vec["head", "tail"] };
+            let middle = "mid" + "dle";
+            insert(bag.items, 1, middle);
+            remove_at(bag.items, 0);
+            pop(bag.items);
+            print(bag.items[0]);
+        }
+    "#,
+    );
+    verify_main_output("vector_edits", &bodies, "2\n3\nmiddle\n");
+    for stmt in [
+        "insert(a, true, 2);",
+        "insert(a, 1, false);",
+        "pop(a, 0);",
+        "remove_at(a, false);",
+        "let x = pop(a);",
+    ] {
+        let src = format!("fn main() {{ var a = vec[1]; {stmt} }}");
+        assert!(
+            compile_owned_source("bad.ae", &src, None).is_err(),
+            "{stmt}"
+        );
+    }
+}
+
+#[test]
+fn owned_vectors_store_after_checking_the_index() {
+    let bodies = compile(
+        r#"
+        fn index() -> i64 { print("index"); return 1; }
+        fn value() -> i64 { print("value"); return 3; }
+        fn main() {
+            var numbers = vec[5, 0, 4];
+            numbers[index()] = value();
+            sort(numbers);
+            print(numbers[0]);
+            reverse(numbers);
+            print(numbers[0]);
+            var words = vec["abc", "ef"];
+            words[0] = words[1];
+            print(words[0]);
+            var rows = vec[vec[2, 3]];
+            rows[0] = vec[42];
+            print(rows[0][0]);
+        }
+    "#,
+    );
+    verify_main_output("vector_store", &bodies, "index\nvalue\n3\n5\nef\n42\n");
+    let bad = compile(
+        r#"
+        fn value() -> i64 { print("unexpected"); return 0; }
+        fn main() { var numbers = vec[1]; numbers[2] = value(); }
+    "#,
+    );
+    let mut host = ae_mir::BuiltinHost::new(vec![]);
+    let err = ae_mir::eval_module_with_host(&bad, "main", &[], 1000, 20, &mut host).unwrap_err();
+    assert!(err.to_string().contains("out of bounds"), "{err}");
+    assert_eq!(host.stdout_text(), "");
+}
+
+#[test]
 fn owned_vectors_reject_inconsistent_elements_and_indices() {
     for expr in ["vec[1, true]", "vec[false, 2]", "vec[1][true]"] {
         let src = format!("fn main() {{ let bad = {expr}; }}");
@@ -1214,7 +1287,11 @@ fn owned_text_builtins_read_strings_and_views_across_backends() {
 fn owned_text_builtins_report_runtime_errors_without_panicking() {
     for (call, column, expected) in [
         (r#"repeat("a", 0 - 1)"#, 19, "negative repeat count"),
-        (r#"repeat("ab", 9223372036854775807)"#, 19, "string too long"),
+        (
+            r#"repeat("ab", 9223372036854775807)"#,
+            19,
+            "string too long",
+        ),
         (r#"len(split("abc", ""))"#, 23, "empty separator"),
         (r#"replace("abc", "", "x")"#, 19, "empty separator"),
         (

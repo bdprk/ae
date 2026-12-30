@@ -161,6 +161,65 @@ impl Checker<'_> {
         Ok((sig.ret, K::Call { callee, args }))
     }
 
+    // Removal returns the displaced element to MIR so it can be dropped at
+    // the statement boundary. The source language only exposes the effect.
+    pub(super) fn vector_edit(&mut self, expr: &Expr) -> Result<Option<ThirExpr>, String> {
+        let V::Call(callee, inputs) = &expr.kind else {
+            return Ok(None);
+        };
+        let V::Name(name) = &callee.kind else {
+            return Ok(None);
+        };
+        if self.locals.contains_key(name) || self.module.visible.contains_key(name) {
+            return Ok(None);
+        }
+        let (op, indexed, adds) = match name.as_str() {
+            "push" => ("vec_push", false, true),
+            "pop" => ("vec_pop", false, false),
+            "reverse" => ("reverse", false, false),
+            "sort" => ("sort", false, false),
+            "insert" => ("vec_insert", true, true),
+            "remove_at" => ("vec_remove_at", true, false),
+            _ => return Ok(None),
+        };
+        let arity = 1 + usize::from(indexed) + usize::from(adds);
+        if inputs.len() != arity {
+            return Err(format!("{name} expects {arity} arguments"));
+        }
+        let target = self.expr(&inputs[0])?;
+        let element = self
+            .ctx
+            .vector_element(target.ty)
+            .ok_or_else(|| format!("{name} expects a vector"))?;
+        if !self.writable(&target) {
+            return Err(format!("{name} requires a mutable vector"));
+        }
+        if op == "sort"
+            && !matches!(
+                self.ctx.kind(element),
+                T::Int(IntTy::I64) | T::Float(ae_ty::FloatTy::F64) | T::Str
+            )
+        {
+            return Err("sort requires i64, f64 or string elements".into());
+        }
+        let mut args = vec![target];
+        if indexed {
+            let index = self.ctx.intern(T::Int(IntTy::I64));
+            args.push(self.expr_with_expected(&inputs[1], Some(index))?);
+        }
+        let ty = if matches!(op, "sort" | "reverse") {
+            self.ctx.intern(T::Unit)
+        } else if adds {
+            args.push(self.vector_value(&inputs[arity - 1], Some(element))?);
+            self.ctx.intern(T::Unit)
+        } else {
+            element
+        };
+        let span = self.span(&expr.span)?;
+        let kind = self.runtime_call(op, args, ty, &span);
+        Ok(Some(ThirExpr { ty, span, kind }))
+    }
+
     pub(super) fn call(
         &mut self,
         f: &Expr,
@@ -185,29 +244,6 @@ impl Checker<'_> {
                 return self.method_call(target, name, None, values, &f.span);
             }
             _ => {}
-        }
-        if let V::Name(name) = &f.kind
-            && name == "push"
-            && !self.locals.contains_key(name)
-            && !self.module.visible.contains_key(name)
-        {
-            let [target, value] = values else {
-                return Err("push expects a vector and a value".into());
-            };
-            let target = self.expr(target)?;
-            let element = self
-                .ctx
-                .vector_element(target.ty)
-                .ok_or("push expects a vector")?;
-            if !self.writable(&target) {
-                return Err("push requires a mutable vector".into());
-            }
-            let value = self.vector_value(value, Some(element))?;
-            let unit = self.ctx.intern(T::Unit);
-            return Ok((
-                unit,
-                self.runtime_call("vec_push", vec![target, value], unit, span),
-            ));
         }
         if let V::Name(name) = &f.kind
             && !self.locals.contains_key(name)
