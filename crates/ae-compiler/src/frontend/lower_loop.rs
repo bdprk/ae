@@ -201,16 +201,12 @@ impl<'a> Parser<'a> {
         self.guards.loop_labels.push(None);
         self.remember_slot_name(var, var_name);
         self.bindings.names.insert(var_name.to_owned(), (var, false, item_ty));
-        if let Some(id) = source_slot {
-            self.legacy_borrow.borrows.push((id, self.bindings.scopes.len(), BorrowKind::Container));
-        }
         let body = lower_body(self, var, item_ty);
         self.guards.loop_labels.pop();
         self.guards.loop_scopes.pop();
         self.bindings.scopes.pop().unwrap();
         self.guards.loop_depth -= 1;
         self.bindings.names.remove(var_name);
-        if let Some(id) = source_slot { self.legacy_borrow.borrows.retain(|&(bid, _, _)| bid != id); }
         let body = body?;
         self.close_loop_moves(base, moved_before, loop_offset)?;
         let call = Expr::Call(signature.id, vec![Argument::Borrow(range_slot, matches!(range_ty, Type::Struct(_)))], option_ty, 0, 0);
@@ -357,16 +353,12 @@ impl<'a> Parser<'a> {
         self.guards.loop_labels.push(Some(label));
         self.remember_slot_name(var, var_name);
         self.bindings.names.insert(var_name.to_owned(), (var, false, elem_ty));
-        // The container is borrowed for the whole loop.
-        let container_depth = self.bindings.scopes.len();
-        self.legacy_borrow.borrows.push((v_id, container_depth, BorrowKind::Container));
         let body = lower_body(self, var, elem_ty);
         self.guards.loop_labels.pop();
         self.guards.loop_scopes.pop();
         self.bindings.scopes.pop().unwrap();
         self.guards.loop_depth -= 1;
         self.bindings.names.remove(var_name);
-        self.legacy_borrow.borrows.retain(|&(id, _, _)| id != v_id);
         let mut body = body?;
         self.close_loop_moves(base, moved_before, loop_offset)?;
         // Per-iteration element binding, then the user's body.

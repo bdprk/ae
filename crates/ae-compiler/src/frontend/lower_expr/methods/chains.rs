@@ -208,10 +208,6 @@ impl<'a> Parser<'a> {
             return Ok(None);
         }
         self.seek_scalar_offset(expression.range.end);
-        let depth = self.bindings.scopes.len();
-        if !self.legacy_borrow.borrows.iter().any(|&(id, _, _)| id == vid) {
-            self.legacy_borrow.borrows.push((vid, depth, BorrowKind::View));
-        }
         Ok(Some((Expr::Tokens(vid, field, Box::new(sep), line, col), Type::Tokens)))
     }
 

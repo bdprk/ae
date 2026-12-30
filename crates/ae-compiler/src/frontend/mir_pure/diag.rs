@@ -318,6 +318,9 @@ fn conflict_message(
                 format!("cannot borrow '{name}' mutably while it is borrowed in this statement")
             }
         }
+        AccessKind::Borrow(ae_mir::BorrowKind::Shared) if loan.kind == ae_mir::BorrowKind::Mut => {
+            format!("cannot borrow '{name}' while it is mutably borrowed in this statement")
+        }
         AccessKind::Borrow(_) => {
             format!("cannot borrow '{name}' while it is borrowed")
         }

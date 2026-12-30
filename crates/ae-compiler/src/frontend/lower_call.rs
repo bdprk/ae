@@ -336,12 +336,7 @@ impl<'a> Parser<'a> {
             if !mutable {
                 return Err(self.fail(&format!("'{method_name}' borrows its receiver mutably, but the variable was declared without 'var'")));
             }
-            self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
-        } else if wants_ref {
-            if !self.is_borrowed(slot) {
-                self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
-            }
-        } else {
+        } else if !wants_ref {
             // A by-value receiver moves: the typed postfix path's rules.
             self.legacy_borrow.moved.insert(slot);
         }
@@ -404,7 +399,7 @@ impl<'a> Parser<'a> {
             return Err(self.fail(&format!("'{method_name}' borrows its receiver mutably, which a read-only borrow cannot grant; call it on the owned variable")).with_code("E0105"));
         }
         if wants_mut
-            && let Some((slot, mutable, root_ty)) = root
+            && let Some((_, mutable, root_ty)) = root
         {
             if matches!(root_ty, Type::StructRef(_)) {
                 self.seek_scalar_offset(expression.range.end);
@@ -414,12 +409,6 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(expression.range.start);
                 return Err(self.fail(&format!("'{method_name}' borrows its receiver mutably, but the variable was declared without 'var'")));
             }
-            self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
-        } else if wants_ref
-            && let Some((slot, _, _)) = root
-            && !self.is_borrowed(slot)
-        {
-            self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
         }
         self.seek_scalar_offset(expression.range.end);
         let (line, column) = self.position();

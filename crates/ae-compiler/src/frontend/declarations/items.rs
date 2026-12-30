@@ -113,7 +113,13 @@ impl Parser<'_> {
         self.take(Kind::LParen)?;
         self.tables.ctx.register_fn_name(id, self.sig.fn_name.clone());
         // Variable ids restart per function, so move tracking must too.
-        self.bindings.names.clear(); self.bindings.slot_names.clear(); self.bindings.binding_ranges.clear(); self.bindings.next_var = 0; self.legacy_borrow.moved.clear(); self.legacy_borrow.partial_moves = PartialMoves::default(); self.legacy_borrow.field_move_probe = false; self.bindings.scopes.clear(); self.legacy_borrow.borrows.clear(); self.legacy_borrow.call_borrows.clear(); self.legacy_borrow.mut_borrows.clear(); self.sig.fn_once_slots.clear();
+        self.bindings.names.clear();
+        self.bindings.slot_names.clear();
+        self.bindings.binding_ranges.clear();
+        self.bindings.next_var = 0;
+        self.bindings.scopes.clear();
+        self.legacy_borrow = LegacyBorrowState::default();
+        self.sig.fn_once_slots.clear();
         let mut params = Vec::new();
         if *self.current() != Kind::RParen {
             loop {

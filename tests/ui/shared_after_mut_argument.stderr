@@ -1,0 +1,1 @@
+ae: $DIR/shared_after_mut_argument.ae:9:29: cannot borrow 'p' while it is mutably borrowed in this statement

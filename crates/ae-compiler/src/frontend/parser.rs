@@ -5,8 +5,6 @@ use super::*;
 #[derive(Default)]
 pub(super) struct SharedExpressionEffects {
     pub(super) moves: Vec<usize>,
-    pub(super) call_borrows: Vec<usize>,
-    pub(super) mut_borrows: Vec<usize>,
 }
 
 /// The remedy attached to a use-after-move diagnostic. The move is not tracked
@@ -263,32 +261,6 @@ impl<'a> Parser<'a> {
             None => unreachable!("prelude enum {name} is registered for every program"),
         }
     }
-
-    // A container loan prevents the shared route from taking ownership.
-    // MIR checks the actual lifetime of views and call arguments.
-    pub(super) fn has_container_loan(&self, id: usize) -> bool {
-        self.legacy_borrow.borrows.iter().any(|&(slot, _, kind)| {
-            slot == id && kind == BorrowKind::Container
-        })
-    }
-
-    pub(super) fn is_borrowed(&self, id: usize) -> bool {
-        self.legacy_borrow
-            .borrows
-            .iter()
-            .any(|&(bid, _, _)| bid == id)
-            || self
-                .legacy_borrow
-                .call_borrows
-                .iter()
-                .any(|&(bid, _)| bid == id)
-            || self
-                .legacy_borrow
-                .mut_borrows
-                .iter()
-                .any(|&(bid, _)| bid == id)
-    }
-
 }
 
 mod methods;

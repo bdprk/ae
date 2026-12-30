@@ -105,11 +105,7 @@ impl<'a> Parser<'a> {
             }
             self.seek_scalar_offset(value.range.start);
             let (line, column) = self.position();
-            let previous_probe = self.legacy_borrow.field_move_probe;
-            self.legacy_borrow.field_move_probe = true;
-            let lowered = self.lower_scalar_body_expression(value, slots);
-            self.legacy_borrow.field_move_probe = previous_probe;
-            let (lowered_value, actual) = lowered?;
+            let (lowered_value, actual) = self.lower_scalar_body_expression(value, slots)?;
             // An owned value moves into the field; the source slot is
             // forfeited, exactly like a struct literal field.
             if self.is_owned(actual)
@@ -136,7 +132,6 @@ impl<'a> Parser<'a> {
                             &move_path,
                             value.range.start,
                         )?;
-                        self.legacy_borrow.partial_moves.record_path(source, &move_path);
                         Some(FieldMove {
                             source,
                             path: move_path,
@@ -232,11 +227,7 @@ impl<'a> Parser<'a> {
         {
             (Expr::VecLit(Vec::new(), ty, line, column), ty)
         } else {
-            let previous_probe = self.legacy_borrow.field_move_probe;
-            self.legacy_borrow.field_move_probe = true;
-            let lowered = self.lower_scalar_body_expression(value, slots);
-            self.legacy_borrow.field_move_probe = previous_probe;
-            lowered?
+            self.lower_scalar_body_expression(value, slots)?
         };
         let (rhs, rhs_ty) = self.coerce_to_fn(raw, raw_ty, ty, &format!("cannot assign to '{name}'"))?;
         // An owned right-hand side moves into the target: the source
@@ -268,7 +259,6 @@ impl<'a> Parser<'a> {
                         &move_path,
                         value.range.start,
                     )?;
-                    self.legacy_borrow.partial_moves.record_path(source, &move_path);
                     Some(FieldMove {
                         source,
                         path: move_path,
@@ -305,9 +295,6 @@ impl<'a> Parser<'a> {
             )));
         }
         self.legacy_borrow.moved.remove(&slot);
-        // The fresh value owns all its places again: a reassigned
-        // vector/struct has no moved fields or elements left.
-        self.legacy_borrow.partial_moves.clear(slot);
         let value = if let Some(op) = compound {
             let lhs = Expr::Variable(slot, ty, line, column);
             Expr::Binary(Box::new(lhs), op, Box::new(rhs), line, column, ty)

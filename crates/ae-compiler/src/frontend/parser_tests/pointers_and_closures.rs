@@ -65,7 +65,6 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         assert!(matches!(body.as_slice(), [Statement::Declare(base, Expr::StrLit(..)),
             Statement::Declare(cursor, Expr::Tokens(source, None, ..)), Statement::LoopBorrow(..), Statement::ForTokens(read, ..), Statement::LoopRelease(_), ..]
             if base == source && cursor == read));
-        assert!(parser.legacy_borrow.borrows.is_empty());
         parser.seek_scalar_offset(source.find("{ let pieces = split").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved local string vector loop").unwrap();
         let vec_str = Type::Vector(parser.tables.ctx.intern_vector_elem(Type::String));

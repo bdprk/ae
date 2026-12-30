@@ -103,14 +103,6 @@ impl Parser<'_> {
         let visible: Vec<Type> = function.params[capture_count..].iter().map(|&(_, ty)| ty).collect();
         let ret = function.returns;
         self.tables.pending.push(function);
-        // The enclosing scope lends every borrow capture for as long as the
-        // closure name is live: the outer variable may not move or be written
-        // behind the closure's back (the same rule a string view gets).
-        for (outer_id, _) in &borrow_captures {
-            if !self.is_borrowed(*outer_id) {
-                self.legacy_borrow.borrows.push((*outer_id, self.bindings.scopes.len(), BorrowKind::Container));
-            }
-        }
         let kind = if !mut_captures.is_empty() {
             CallableKind::FnMut
         } else if value_captures.iter().any(|(_, ty)| !is_copy_type(*ty, self.tables.structs, self.tables.enums)) {

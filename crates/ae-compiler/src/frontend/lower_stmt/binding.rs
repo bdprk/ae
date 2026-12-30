@@ -259,11 +259,7 @@ impl<'a> Parser<'a> {
                         (expr, cty)
                     }
                 } else {
-                    let previous_probe = self.legacy_borrow.field_move_probe;
-                    self.legacy_borrow.field_move_probe = true;
-                    let lowered = self.lower_scalar_body_expression(initializer, slots);
-                    self.legacy_borrow.field_move_probe = previous_probe;
-                    let lowered = lowered?;
+                    let lowered = self.lower_scalar_body_expression(initializer, slots)?;
                     self.seek_scalar_offset(initializer.range.end);
                     lowered
                 };
@@ -284,7 +280,6 @@ impl<'a> Parser<'a> {
                                 &path,
                                 initializer.range.start,
                             )?;
-                            self.legacy_borrow.partial_moves.record_path(source, &path);
                             Some(FieldMove { source, path })
                         }
                         None => {
@@ -302,7 +297,7 @@ impl<'a> Parser<'a> {
                 // lowered as a view above; the binding's type is the
                 // owned element type and only that slot is forfeited.
                 let element_move = if forfeit_source.is_none() {
-                    self.element_move_from_value(&value)?
+                    self.element_move_from_value(&value)
                 } else {
                     None
                 };
@@ -317,16 +312,6 @@ impl<'a> Parser<'a> {
                     && let Expr::Variable(source, ..) = &value
                 {
                     self.legacy_borrow.moved.insert(*source);
-                }
-                // Views borrow their base: `let w = v[0];` registers the vector so a
-                // later `pop(v)`/`push(v, ..)` is rejected while `w` can
-                // still be read (the typed block path's rule). An element
-                // move registers no container borrow: the moved slot is
-                // forfeited, not aliased, and further disjoint element
-                // moves stay possible.
-                match &element_move {
-                    Some(moved) => self.record_borrow_bases(&moved.index),
-                    None => self.record_borrow_bases(&value),
                 }
                 self.check_view_binding(mutable, ty)?;
                 // A view read through a raw pointer borrows a heap slot:

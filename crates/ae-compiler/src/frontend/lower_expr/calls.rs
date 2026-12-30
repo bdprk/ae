@@ -414,9 +414,8 @@ impl<'a> Parser<'a> {
             }
             let (params, ret) = self.tables.ctx.fn_sig(sig);
             // Borrow arguments forwarded through a function value:
-            // the shared argument lowering already applies the
-            // classify rules and the statement-scoped borrow
-            // registers, so a full-arity call lowers here. A shape
+            // shared lowering classifies arguments and preserves
+            // the borrowed slots for MIR conflict checking. A shape
             // it does not cover keeps the typed delegation below.
             if arguments.len() == params.len()
                 && arguments.iter().any(|argument| matches!(argument.kind, ExpressionKind::BorrowArgument { .. }))

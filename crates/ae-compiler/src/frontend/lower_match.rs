@@ -192,9 +192,6 @@ impl<'a> Parser<'a> {
         self.take(Kind::LBrace)?;
         let mut arms: Vec<MatchArm> = Vec::new();
         let mut seen_wildcard = false;
-        self.legacy_borrow
-            .borrows
-            .push((sid, self.bindings.scopes.len(), BorrowKind::Container));
         while *self.current() != Kind::RBrace {
             // A bare name (other than `_`) cannot reach a variant: keep the
             // specific remedy instead of the shared parser's generic separator error.
@@ -239,7 +236,6 @@ impl<'a> Parser<'a> {
                     .with_code("E0401"));
             }
             self.bindings.scopes.push(Vec::new());
-            let borrow_base = self.legacy_borrow.borrows.len();
             let mut bindings = Vec::new();
             let mut bound = Vec::new();
             let mut path = Vec::new();
@@ -305,7 +301,6 @@ impl<'a> Parser<'a> {
             }
             self.take(Kind::FatArrow)?;
             let body = lower_body(self, arms.len(), &bound)?;
-            self.legacy_borrow.borrows.truncate(borrow_base);
             self.bindings.scopes.pop().unwrap();
             for (name, _) in bound {
                 self.bindings.names.remove(&name);
@@ -317,7 +312,6 @@ impl<'a> Parser<'a> {
             });
         }
         self.take(Kind::RBrace)?;
-        self.legacy_borrow.borrows.pop();
         let seen_matrix: Vec<Vec<&CompiledPattern>> =
             arms.iter().map(|arm| vec![&arm.pattern]).collect();
         if arms.is_empty()
@@ -388,15 +382,8 @@ impl<'a> Parser<'a> {
                     .binding_ranges
                     .insert(id, name_at..name_at + bname.len());
                 // Non-Copy enum payloads bound directly must not be freed at
-                // arm exit because the matched outer enum retains ownership,
-                // and must be marked container-borrowed so the arm cannot move them.
-                if matches!(bty, Type::Enum(_, k) if !self.tables.enums[k].is_copy) {
-                    self.legacy_borrow.borrows.push((
-                        id,
-                        self.bindings.scopes.len(),
-                        BorrowKind::Container,
-                    ));
-                } else {
+                // arm exit because the matched outer enum retains ownership.
+                if !matches!(bty, Type::Enum(_, k) if !self.tables.enums[k].is_copy) {
                     self.bindings.scopes.last_mut().unwrap().push((id, bty));
                 }
                 bound.push((bname.clone(), name_at));

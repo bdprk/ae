@@ -65,7 +65,6 @@ impl<'a> Parser<'a> {
             if !matches_element {
                 return Err(self.fail(&format!("argument must be {}, found {}", self.type_spelling(expected), self.type_spelling(actual))));
             }
-            self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
             if let Some((start_range, end_range)) = range_bounds {
                 if start_range.is_empty() || end_range.is_empty() {
                     self.seek_scalar_offset(argument.range.start);
@@ -137,16 +136,10 @@ impl<'a> Parser<'a> {
                 }
                 let start = self.lower_slice_bound(start_range, slots)?;
                 let end = self.lower_slice_bound(end_range, slots)?;
-                if matches!(actual, Type::Vector(_) | Type::VectorRef(_)) && !self.is_borrowed(slot) {
-                    self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
-                }
                 self.seek_scalar_offset(argument.range.start);
                 let (line, column) = self.position();
                 args.push(Argument::Value(Expr::SliceRange(slot, actual, wanted_elem, Box::new(start), Box::new(end), line, column, false)));
                 return Ok(true);
-            }
-            if matches!(actual, Type::Vector(_) | Type::VectorRef(_)) && !self.is_borrowed(slot) {
-                self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
             }
             self.seek_scalar_offset(argument.range.start);
             let (line, column) = self.position();
@@ -239,9 +232,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             // A container or struct borrow takes the binding's
-            // address (`Argument::Borrow`); the same classify rules,
-            // messages and statement-scoped borrow registers the typed
-            // route uses.
+            // address (`Argument::Borrow`). MIR checks overlapping loans.
             if matches!(expected, Type::VectorRef(_) | Type::ArrayOf(..) | Type::StructRef(_) | Type::StructMut(_) | Type::MapRef(_)) {
                 self.lower_borrowed_argument(argument, expected, args, slots)?;
                 continue;
@@ -435,11 +426,6 @@ impl<'a> Parser<'a> {
                         shape.name(self.tables.ctx),
                     )));
                 }
-                if wants_mut {
-                    self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
-                } else if !self.is_borrowed(slot) {
-                    self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
-                }
                 args.push(Argument::Value(Expr::BorrowAs(Box::new(place), wants_mut, line, column)));
                 return Ok(());
             }
@@ -464,13 +450,6 @@ impl<'a> Parser<'a> {
             };
             match (expected, borrow) {
                 (Type::StructRef(_), super::declarations::CallBorrow::Struct { address }) => {
-                    if self.legacy_borrow.mut_borrows.iter().any(|&(bid, _)| bid == slot) {
-                        return Err(self.fail(&format!("cannot borrow '{borrowed}' while it is mutably borrowed in this statement")));
-                    }
-                    // The borrow lives only as long as this call.
-                    if !self.is_borrowed(slot) {
-                        self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
-                    }
                     args.push(Argument::Borrow(slot, address));
                 }
                 (Type::StructRef(_), super::declarations::CallBorrow::Forward) => {
@@ -480,7 +459,6 @@ impl<'a> Parser<'a> {
                     if !binding_mutable {
                         return Err(self.immutable_binding_error(self.fail(&format!("cannot borrow '{borrowed}' mutably: it was declared without 'var'")).with_code("E0103"), slot));
                     }
-                    self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
                     args.push(Argument::Borrow(slot, address));
                 }
                 (Type::VectorRef(_) | Type::ArrayOf(..) | Type::MapRef(_), borrow) => {

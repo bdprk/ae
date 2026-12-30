@@ -229,16 +229,6 @@ pub(in crate::frontend) struct MethodDef { pub(in crate::frontend) signature: Si
 
 pub(in crate::frontend) type SharedFunctions = HashMap<String, Signature>;
 
-// The kind of a persistent borrow the parser registers. A **View** borrow
-// hangs off a view binding (`slice_view`/`tokenize`) whose NLL region dies
-// after the view's last use, so a write conflict on it can be deferred to
-// the graph's adjudication. A **Container** borrow is the whole-statement
-// shape — a for's container, a match's subject, a strvec element read, a
-// closure capture — whose region runs to the scope's end and whose
-// rejections stay with the parser.
-#[derive(Clone, Copy, PartialEq)]
-pub(in crate::frontend) enum BorrowKind { View, Container }
-
 /// A source-spelled type argument of a generic instance, kept for the
 /// stateless field walk: a value type, or a nested generic struct instance
 /// (`Pair[string, Pair[string, string]]`). No layout is instantiated here.

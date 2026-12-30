@@ -131,9 +131,9 @@ All compiler, package, and query state flows through explicit values.
      `receiver`, `impl_self`, `inherent_impl`, `impl_fn_id`,
      `fn_once_type_params`, `fn_once_slots` (active function/impl signature
      state).
-   - `LegacyBorrowState`: `moved`, `partial_moves`, `field_move_probe`,
-     `borrows`, `deferred_write_conflicts`, `deferred_borrow_spawns`,
-     `call_borrows`, `mut_borrows` (isolated for removal under §4).
+   - `LegacyBorrowState`: `moved`
+     (isolated for removal under §4). Call arguments, views, captures and
+     container loans are represented in MIR. The parser keeps no loan lists.
 
 ---
 

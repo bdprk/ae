@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use super::{
-    BorrowKind, CompileContext, EnumDef, Function, Generics, IntTy, PartialMoves,
+    CompileContext, EnumDef, Function, Generics, IntTy,
     ResolvedExpressions, SharedFunctions, StructDef, Token, Type,
 };
 
@@ -90,13 +90,8 @@ impl Default for FnSignatureContext {
     }
 }
 
-/// Legacy frontend move/borrow tracking state (isolated for retirement under Constitution §4).
+/// Legacy frontend move tracking state (isolated for retirement under Constitution §4).
 #[derive(Default)]
 pub(super) struct LegacyBorrowState {
     pub(super) moved: HashSet<usize>,
-    pub(super) partial_moves: PartialMoves,
-    pub(super) field_move_probe: bool,
-    pub(super) borrows: Vec<(usize, usize, BorrowKind)>,
-    pub(super) call_borrows: Vec<(usize, usize)>,
-    pub(super) mut_borrows: Vec<(usize, usize)>,
 }

@@ -176,18 +176,6 @@ impl Parser<'_> {
                 if !def.params.is_empty() {
                     return Err(self.fail("the spawned closure must take no parameters; move the data it needs through its captures"));
                 }
-                // ADR-0215: borrow captures are accepted when the handle is
-                // provably joined before the borrowed region ends — the escape
-                // proof defers to the function's CFG. Until the proof lands,
-                // the borrowed variables freeze like views (no write, no
-                // move), which is sound on its own.
-                if !def.borrow_captures.is_empty() {
-                    let borrowed: Vec<usize> = def.borrow_captures.iter().map(|(outer_id, _)| *outer_id).collect();
-                    let depth = self.bindings.scopes.len();
-                    for outer_id in &borrowed {
-                        self.legacy_borrow.borrows.push((*outer_id, depth, BorrowKind::View));
-                    }
-                }
                 for (outer_id, ty) in &def.value_captures {
                     // Arrays and cursors read the caller's storage no matter
                     // how the capture is classified, and closure/pointer

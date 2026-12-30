@@ -115,7 +115,7 @@ pub(in crate::frontend) fn walk_statement(statement: &Statement, moved: &mut dyn
             None
         }
         // Loop containers and match subjects are borrowed for their whole
-        // statement: the parser registers a borrow, not a move.
+        // statement. MIR tracks the loan, so this walk only records a read.
         Statement::For(_, container, body, ..) => {
             if let Some(violation) = moved.read(*container) { return Some(violation); }
             if let Some(violation) = walk_statements_reads(body, moved) { return Some(violation); }

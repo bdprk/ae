@@ -41,7 +41,6 @@ impl<'a> Parser<'a> {
                     return None;
                 }
                 if expected == ty && self.is_owned(ty) {
-                    if self.has_container_loan(slot) { return None; }
                     effects.moves.push(slot);
                 }
                 return Some((value, ty));
@@ -467,19 +466,8 @@ impl<'a> Parser<'a> {
                 }
                 use super::declarations::CallBorrow;
                 let borrow = CallBorrow::classify(expected, actual)?;
-                if let CallBorrow::Struct { .. } = borrow {
-                    if !*mutable {
-                        if !self.is_borrowed(slot) && !effects.call_borrows.contains(&slot) {
-                            effects.call_borrows.push(slot);
-                        }
-                    } else {
-                        if !self.bindings.names.get(name)?.1 {
-                            return None;
-                        }
-                        if !effects.mut_borrows.contains(&slot) {
-                            effects.mut_borrows.push(slot);
-                        }
-                    }
+                if matches!(borrow, CallBorrow::Struct { .. }) && *mutable && !self.bindings.names.get(name)?.1 {
+                    return None;
                 }
                 args.push(Argument::Borrow(slot, borrow.address()));
                 continue;
@@ -498,8 +486,6 @@ impl<'a> Parser<'a> {
 
 
     pub(super) fn commit_shared_effects(&mut self, effects: SharedExpressionEffects) {
-        self.legacy_borrow.call_borrows.extend(effects.call_borrows.into_iter().map(|slot| (slot, self.bindings.scopes.len())));
-        self.legacy_borrow.mut_borrows.extend(effects.mut_borrows.into_iter().map(|slot| (slot, self.bindings.scopes.len())));
         self.legacy_borrow.moved.extend(effects.moves);
     }
 

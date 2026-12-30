@@ -1,0 +1,10 @@
+struct Pair { value: i64 }
+
+fn combine(a: &mut Pair, b: &Pair) -> i64 {
+    return a.value + b.value;
+}
+
+fn main() {
+    var p = Pair { value: 1 };
+    print(combine(&mut p, &p));
+}

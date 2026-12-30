@@ -44,18 +44,12 @@ impl<'a> Parser<'a> {
                 self.live_owned(),
             ));
         }
-        let previous_probe = self.legacy_borrow.field_move_probe;
-        self.legacy_borrow.field_move_probe = true;
         // A bare prelude variant takes its type arguments from the declared
         // return type: `return Option::None;`.
-        let annotated = self.lower_annotation_enum_construction(value, self.sig.return_type, slots);
-        let lowered = match annotated {
-            Ok(Some(pair)) => Ok(pair),
-            Ok(None) => self.lower_scalar_body_expression(value, slots),
-            Err(error) => Err(error),
+        let (lowered, ty) = match self.lower_annotation_enum_construction(value, self.sig.return_type, slots)? {
+            Some(pair) => pair,
+            None => self.lower_scalar_body_expression(value, slots)?,
         };
-        self.legacy_borrow.field_move_probe = previous_probe;
-        let (lowered, ty) = lowered?;
         if let Some(impl_fn_id) = self.sig.impl_fn_id
             && let Some(info) = self.tables.generics.impl_fns.get(&impl_fn_id).cloned()
         {
@@ -143,7 +137,6 @@ impl<'a> Parser<'a> {
             match Self::field_move_place(&lowered) {
                 Some((source, source_ty, path)) => {
                     self.validate_field_move(source_ty, &path, value.range.start)?;
-                    self.legacy_borrow.partial_moves.record_path(source, &path);
                     Some(FieldMove { source, path })
                 }
                 None => {
@@ -187,10 +180,8 @@ impl<'a> Parser<'a> {
         use ae_syntax::statement::ElseBranch;
         let value = self.lower_scalar_condition(condition, slots)?;
         let before = self.legacy_borrow.moved.clone();
-        let partial_before = self.legacy_borrow.partial_moves.clone();
         let yes = self.lower_scalar_statements(then_body, slots)?;
         let after_yes = std::mem::replace(&mut self.legacy_borrow.moved, before);
-        let partial_yes = std::mem::replace(&mut self.legacy_borrow.partial_moves, partial_before);
         let no = if let Some(branch) = else_body {
             self.cursor.pos += 1;
             match branch {
@@ -201,7 +192,6 @@ impl<'a> Parser<'a> {
             Vec::new()
         };
         self.legacy_borrow.moved.extend(after_yes);
-        self.legacy_borrow.partial_moves.merge(partial_yes);
         Ok(Statement::If(value, yes, no))
     }
 

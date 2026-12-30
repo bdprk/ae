@@ -71,11 +71,6 @@ impl<'a> Parser<'a> {
         let mut statements = Vec::with_capacity(body.len());
         let lowered: Result<(), ae_span::Diagnostic> = (|| {
             for statement in body {
-                // A call argument's borrow covered only the statement that
-                // made the call; the next statement may borrow or write the
-                // binding again (the typed route's block loop does the same).
-                self.legacy_borrow.call_borrows.clear();
-                self.legacy_borrow.mut_borrows.clear();
                 if matches!(statement.kind, StatementKind::ForRange { .. }) {
                     self.lower_scalar_range(statement, slots, &mut statements)?;
                 } else if matches!(statement.kind, StatementKind::ForIn { .. }) {
@@ -111,8 +106,6 @@ impl<'a> Parser<'a> {
                 if let Some(&def) = self.resolved_expressions().scalar_definitions.get(&name_range.start) { slots.remove(&def); }
             }
         }
-        let depth = self.bindings.scopes.len();
-        self.legacy_borrow.borrows.retain(|&(_, borrow_depth, _)| borrow_depth <= depth);
         // Owned values declared in this block are released at its end,
         // mirroring the typed route's block exit.
         let owned: Vec<(usize, Type)> = scope.iter().rev().filter(|(_, ty)| self.is_owned(*ty)).copied().collect();

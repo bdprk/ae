@@ -1,6 +1,6 @@
 //! Partial-move validation for struct fields and vector elements (ADR-0250).
 
-use crate::frontend::{ElementMove, Expr, FieldMovePlace, Parser, PartialMoves, Type};
+use crate::frontend::{ElementMove, Expr, FieldMovePlace, Parser, Type};
 
 impl<'a> Parser<'a> {
     pub(in crate::frontend) fn field_ty_checked(
@@ -111,7 +111,7 @@ impl<'a> Parser<'a> {
         source_path: &[(String, Type)],
         offset: usize,
     ) -> Result<(), ae_span::Diagnostic> {
-        if dest == source && PartialMoves::paths_overlap(dest_path, source_path) {
+        if dest == source && field_paths_overlap(dest_path, source_path) {
             return Err(self
                 .error_at(
                     offset,
@@ -123,15 +123,14 @@ impl<'a> Parser<'a> {
     }
 
     /// ADR-0250 vector rung: recognise `let dest = source[index]` where the
-    /// element is owned and the source is a local vector value (not a
-    /// `&vec` view and not a field of a borrowed receiver). Records the
-    /// partial element move on the source so a whole-vector move, a moved
-    /// slot's read, or a second dynamic move is rejected. Copy elements and
+    /// element is owned and the source is a local vector value (not
+    /// a borrowed vector or a field of a borrowed receiver). MIR checks
+    /// later accesses against the resulting move. Copy elements and
     /// borrowed vectors return `None`, keeping the existing read/copy shape.
     pub(in crate::frontend) fn element_move_from_value(
         &mut self,
         value: &Expr,
-    ) -> Result<Option<ElementMove>, ae_span::Diagnostic> {
+    ) -> Option<ElementMove> {
         let (source, index, elem_ty, line, column, source_ty) = match value {
             Expr::StrVecIndex(source, index, line, column, false) => (
                 *source,
@@ -153,21 +152,39 @@ impl<'a> Parser<'a> {
                     Type::Vector(self.tables.ctx.intern_vector_elem(*elem_ty)),
                 )
             }
-            _ => return Ok(None),
+            _ => return None,
         };
-        let constant_index = match index {
-            Expr::Number(index) => Some(*index),
-            _ => None,
-        };
-        self.legacy_borrow.partial_moves.record_element(source, constant_index);
-        Ok(Some(ElementMove {
+        Some(ElementMove {
             source,
             source_ty,
             index: Box::new(index.clone()),
             elem_ty,
             line,
             column,
-        }))
+        })
     }
+}
 
+// Either path is a prefix of the other, including the empty root path.
+// Compare field names directly without allocating dotted strings.
+fn field_paths_overlap(left: &[(String, Type)], right: &[(String, Type)]) -> bool {
+    left.iter().zip(right).all(|((a, _), (b, _))| a == b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frontend::IntTy;
+
+    #[test]
+    fn field_overlap_is_symmetric_and_respects_component_boundaries() {
+        let field = |name: &str| (name.to_owned(), Type::Int(IntTy::I64));
+        let nested = [field("inner"), field("value")];
+        for prefix in [&nested[..0], &nested[..1], &nested[..]] {
+            assert!(field_paths_overlap(prefix, &nested));
+            assert!(field_paths_overlap(&nested, prefix));
+        }
+        assert!(!field_paths_overlap(&nested, &[field("inner"), field("values")]));
+        assert!(!field_paths_overlap(&nested, &[field("other"), field("value")]));
+    }
 }

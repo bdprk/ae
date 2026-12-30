@@ -20,10 +20,8 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(statement.range.start);
                 self.cursor.pos += 1;
                 let moved = self.legacy_borrow.moved.clone();
-                let partial = self.legacy_borrow.partial_moves.clone();
                 let inner = self.lower_scalar_statements(body, slots)?;
                 self.legacy_borrow.moved = moved;
-                self.legacy_borrow.partial_moves = partial;
                 if escapes_cleanup(&inner, false) {
                     return Err(self.error_at(statement.range.start, "control flow cannot leave a defer block"));
                 }

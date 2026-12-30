@@ -238,17 +238,6 @@ impl<'a> Parser<'a> {
                         self.seek_scalar_offset(arguments[2].range.end);
                         return Err(self.fail("slice_view end must be i64"));
                     }
-                    let depth = self.bindings.scopes.len();
-                    if !self
-                        .legacy_borrow
-                        .borrows
-                        .iter()
-                        .any(|&(id, _, _)| id == vid)
-                    {
-                        self.legacy_borrow
-                            .borrows
-                            .push((vid, depth, BorrowKind::View));
-                    }
                     self.seek_scalar_offset(expression.range.end);
                     Ok((
                         Expr::SliceView(vid, field, Box::new(start), Box::new(end), line, column),
