@@ -569,7 +569,10 @@ def run_spec(spec_path: Path, apply: bool, only: list[str]) -> int:
         # colliding names beforehand so no stable item is renamed away, and
         # `scripts/api_diff.py` resolves the historical paths through the redirect
         # map so the same items are still snapshotted after the move.
-        members = [m for m in members if m not in members[1:]]
+        # De-duplicate, preserving order. Comparing each member against the *tail*
+        # of the list only ever matches the first element, so this silently dropped
+        # every member after the first and each family degraded to a rename.
+        members = list(dict.fromkeys(members))
         try:
             ok, line = merge_group(group["layer"], group["target"], members, apply)
         except SystemExit as exc:  # single-member family, unregistered target, ...
