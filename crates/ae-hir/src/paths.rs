@@ -106,7 +106,29 @@ fn resolve_std_import(import: &str, roots: impl IntoIterator<Item = PathBuf>) ->
 /// Resolve relative paths first, then search each std root with its redirects.
 pub fn resolve_import_path(base: &Path, import: &str) -> PathBuf {
     let relative = base.join(import);
-    if import.starts_with("std/") && !relative.exists() {
+    if relative.exists() {
+        return relative;
+    }
+    // Earlier migrations emitted paths such as ../../std/std/sync/cancel.ae.
+    // Only redirect inside the referenced library, never to another checkout.
+    if import.starts_with("../") || import.starts_with("./") {
+        let mut dir = base.to_path_buf();
+        let mut rest = import;
+        while let Some((head, tail)) = rest.split_once('/') {
+            match head {
+                ".." | "." => dir.push(head),
+                _ => break,
+            }
+            rest = tail;
+        }
+        if let Some(mapped) = std_path_map().get(rest) {
+            let target = dir.join("std").join(mapped);
+            if target.is_file() {
+                return target;
+            }
+        }
+    }
+    if import.starts_with("std/") {
         let roots = local_std_root(base)
             .into_iter()
             .chain(std::iter::once_with(standard_library_roots).flatten());
@@ -174,7 +196,8 @@ mod tests {
         let roots = [base.join("local"), base.join("external")];
         let old = "std/std/mcp_http.ae";
         let direct = roots[0].join("std/mcp_http.ae");
-        let merged = roots[0].join("std/mcp.ae");
+        let merged = roots[0].join("os/tool.ae");
+        std::fs::create_dir_all(roots[0].join("os")).unwrap();
         for root in &roots {
             std::fs::create_dir_all(root.join("std")).unwrap();
         }
@@ -183,6 +206,23 @@ mod tests {
         assert_eq!(resolve_std_import(old, roots.clone()), Some(merged));
         std::fs::write(&direct, "").unwrap();
         assert_eq!(resolve_std_import(old, roots), Some(direct));
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn relative_migration_paths_stay_in_the_referenced_tree() {
+        let base = std::env::temp_dir().join(format!("ae-relative-{}", std::process::id()));
+        let src = base.join("src");
+        let merged = base.join("std/os/sync.ae");
+        let old = "../std/std/sync/cancel.ae";
+        std::fs::create_dir_all(&src).unwrap();
+        assert_eq!(resolve_import_path(&src, old), src.join(old));
+        std::fs::create_dir_all(merged.parent().unwrap()).unwrap();
+        std::fs::write(&merged, "").unwrap();
+        assert_eq!(resolve_import_path(&src, old).canonicalize().unwrap(), merged.canonicalize().unwrap());
+        std::fs::create_dir_all(src.join(old).parent().unwrap()).unwrap();
+        std::fs::write(src.join(old), "").unwrap();
+        assert_eq!(resolve_import_path(&src, old), src.join(old));
         std::fs::remove_dir_all(base).unwrap();
     }
 

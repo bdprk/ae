@@ -1,4 +1,4 @@
-use std::{env, fs, path::Path};
+use std::{fs, path::Path};
 
 /// Build edits from token offsets, leaving comments, string contents, line
 /// endings and import spelling outside the selected edition untouched.
@@ -129,107 +129,55 @@ fn pin_edition(source: &str, edition: &str) -> Result<String, String> {
 
 pub(crate) fn migrate_source(text: &str, file: &Path) -> Result<(String, bool), String> {
     let (rewritten, container_changed) = rewrite_tokens(text, false)?;
-    let text: &str = &rewritten;
-    let mut needed: Vec<&'static str> = Vec::new();
+    use ae_syntax::Kind;
+    let tokens = ae_syntax::lex_diagnostic(&rewritten).map_err(|d| d.to_string())?;
+    let imports = ae_syntax::module::parse_use_headers("<migration>", &rewritten, &tokens)
+        .map_err(|d| d.to_string())?;
+    let body = &tokens[imports.body_start..];
+    let mut needed = Vec::new();
     for (name, module) in ae_compiler::MOVED_BUILTINS {
-        // A call spelling: the name followed by `(` after a non-identifier
-        // character. A declaration (`fn cancel_new`) does not match because
-        // the name is preceded by `fn ` and followed by `(`, so require the
-        // preceding token to not be `fn`.
-        let mut search_from = 0;
-        let mut used = false;
-        while let Some(at) = text[search_from..].find(name) {
-            let start = search_from + at;
-            let before = text[..start].chars().next_back();
-            let after = text[start + name.len()..].chars().next();
-            let boundary_before = before.is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
-            let is_call = after == Some('(');
-            let declared = text[..start].trim_end().ends_with("fn");
-            if boundary_before && is_call && !declared {
-                used = true;
-                break;
+        let mut called = false;
+        let mut declared = false;
+        for (i, pair) in body.windows(2).enumerate() {
+            if !matches!(&pair[0].kind, Kind::Ident(id) if id == name)
+                || pair[1].kind != Kind::LParen
+            {
+                continue;
             }
-            search_from = start + name.len();
+            match i.checked_sub(1).map(|j| &body[j].kind) {
+                Some(Kind::Fn) => declared = true,
+                Some(Kind::Dot | Kind::ColonColon) => {}
+                _ => called = true,
+            }
         }
-        if used && !needed.contains(module) {
+        if called && !declared && !needed.contains(module) {
             needed.push(module);
         }
     }
-    if needed.is_empty() {
-        return Ok((rewritten, container_changed));
-    }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    // Both sides must be absolute for the component diff to mean anything:
-    // a relative input path resolves against the current directory.
-    let absolute_file = if file.is_absolute() {
-        file.to_path_buf()
-    } else {
-        env::current_dir()
-            .map_err(|e| format!("cannot resolve the working directory: {e}"))?
-            .join(file)
+    // Resolve aliases for comparison, but emit a portable library import.
+    // The build machine's CARGO_MANIFEST_DIR need not exist on the user's host.
+    let base = file.parent().unwrap_or(Path::new("."));
+    let resolve = |path: &str| {
+        let path = ae_hir::paths::resolve_import_path(base, path);
+        path.canonicalize().unwrap_or(path)
     };
-    let file_dir = absolute_file.parent().unwrap_or(Path::new("."));
+    let mut present: Vec<_> = imports.paths.iter().map(|p| resolve(p)).collect();
+    let newline = if rewritten.contains("\r\n") { "\r\n" } else { "\n" };
     let mut headers = String::new();
-    for module in &needed {
-        let target = root.join(module);
-        let relative = relative_path(file_dir, &target);
-        let header = format!(
-            "use \"{relative}\";
-"
-        );
-        if !text.contains(&header) {
-            headers.push_str(&header);
+    for module in needed {
+        let target = resolve(module);
+        if !present.contains(&target) {
+            headers.push_str(&format!("use \"{module}\";{newline}"));
+            present.push(target);
         }
     }
     if headers.is_empty() {
-        return Ok((text.to_owned(), false));
+        return Ok((rewritten, container_changed));
     }
-    // Insert after any existing use headers, so the migration keeps the
-    // module header block together; a file without headers gets it at the top.
-    let mut insert_at = 0usize;
-    for line in text.split_inclusive('\n') {
-        let trimmed = line.trim();
-        let is_use = trimmed.starts_with("use ") && trimmed.ends_with(';');
-        let is_gap = trimmed.is_empty() && insert_at > 0;
-        if is_use || is_gap {
-            insert_at += line.len();
-        } else if !trimmed.is_empty() {
-            break;
-        }
-    }
-    let mut migrated = String::with_capacity(text.len() + headers.len());
-    migrated.push_str(&text[..insert_at]);
-    migrated.push_str(&headers);
-    migrated.push_str(&text[insert_at..]);
+    let mut migrated = rewritten;
+    let offset = tokens[imports.body_start].offset;
+    migrated.insert_str(offset, &headers);
     Ok((migrated, true))
-}
-
-/// A POSIX-style relative path from `from` to `to`: the migration headers
-/// must be written the way AE imports are.
-fn relative_path(from: &Path, to: &Path) -> String {
-    let from_components: Vec<std::ffi::OsString> = from
-        .components()
-        .map(|component| component.as_os_str().to_owned())
-        .collect();
-    let to_components: Vec<std::ffi::OsString> = to
-        .components()
-        .map(|component| component.as_os_str().to_owned())
-        .collect();
-    let mut common = 0;
-    while common < from_components.len()
-        && common < to_components.len()
-        && from_components[common] == to_components[common]
-    {
-        common += 1;
-    }
-    let mut parts: Vec<String> = Vec::new();
-    for _ in common..from_components.len() {
-        parts.push("..".to_owned());
-    }
-    for component in &to_components[common..] {
-        parts.push(component.to_string_lossy().into_owned());
-    }
-    parts.join("/")
 }
 
 /// Rewrite Edition 2026 string `use "std/..."` imports and container spellings
@@ -256,6 +204,23 @@ mod tests {
         assert!(changed);
         assert_eq!(new, expected);
         assert_eq!(migrate_source_to_2027(&new).unwrap(), (new, false));
+    }
+
+    #[test]
+    fn builtin_imports_follow_tokens_and_preserve_line_endings() {
+        let file = Path::new("main.ae");
+        let source = "// timer_new()\r\nfn main() { print(\"timer_ready()\"); let c = cancel_new (); }\r\n";
+        let (first, changed) = migrate_source(source, file).unwrap();
+        assert!(changed);
+        assert_eq!(first, format!("// timer_new()\r\nuse \"std/std/sync/cancel.ae\";\r\n{}", source.split_once('\n').unwrap().1));
+        assert_eq!(migrate_source(&first, file).unwrap(), (first, false));
+    }
+
+    #[test]
+    fn builtin_imports_respect_existing_modules_and_local_functions() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/main.ae");
+        let source = "use \"std/os/sync.ae\";\nfn timer_new() {}\nfn main() { timer_new(); let c = cancel_new(); }";
+        assert_eq!(migrate_source(source, &file).unwrap(), (source.to_owned(), false));
     }
 
     #[test]
