@@ -210,7 +210,21 @@ struct LoadingFile {
 }
 
 fn begin_file(path: &Path, imports: &PackageImports, visited: &mut HashMap<std::path::PathBuf, ModuleState>, entry: bool, stack: &[LoadingFile]) -> Result<Option<LoadingFile>, FrontendError> {
-    let canonical = std::fs::canonicalize(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    begin_canonical_file(path, canonical_module(path)?, imports, visited, entry, stack)
+}
+
+fn canonical_module(path: &Path) -> Result<std::path::PathBuf, FrontendError> {
+    path.canonicalize().map_err(|e| format!("cannot open {}: {e}", path.display()).into())
+}
+
+fn begin_canonical_file(
+    path: &Path,
+    canonical: std::path::PathBuf,
+    imports: &PackageImports,
+    visited: &mut HashMap<std::path::PathBuf, ModuleState>,
+    entry: bool,
+    stack: &[LoadingFile],
+) -> Result<Option<LoadingFile>, FrontendError> {
     match visited.get(&canonical) {
         Some(ModuleState::Loading) => {
             let start = stack.iter().position(|frame| frame.canonical == canonical)
@@ -264,6 +278,17 @@ pub use incremental::{CheckReuse, check_incremental};
 fn walk_modules(
     path: &Path,
     imports: &PackageImports,
+    visit: impl FnMut(LoadingFile) -> Result<(), FrontendError>,
+) -> Result<(), FrontendError> {
+    walk_module_graph(path, imports, |_, _| {}, visit)
+}
+
+/// Observe every resolved edge, including imports of already visited modules.
+/// Module bodies are still visited only once, in dependency order.
+fn walk_module_graph(
+    path: &Path,
+    imports: &PackageImports,
+    mut edge: impl FnMut(&Path, &Path),
     mut visit: impl FnMut(LoadingFile) -> Result<(), FrontendError>,
 ) -> Result<(), FrontendError> {
     let mut visited = HashMap::new();
@@ -274,7 +299,11 @@ fn walk_modules(
             frame.next_import += 1;
 
             let child = imports.resolve_import(&frame.path, &frame.canonical, import)?;
-            if let Some(next) = begin_file(&child, imports, &mut visited, false, &stack)? { stack.push(next); }
+            let canonical = canonical_module(&child)?;
+            edge(&frame.canonical, &canonical);
+            if let Some(next) = begin_canonical_file(&child, canonical, imports, &mut visited, false, &stack)? {
+                stack.push(next);
+            }
             continue;
         }
         let frame = stack.pop().expect("stack is nonempty");

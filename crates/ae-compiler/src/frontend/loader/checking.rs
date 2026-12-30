@@ -11,27 +11,41 @@ pub fn check_path_with_imports(path: &Path, imports: &PackageImports) -> Result<
     Ok(())
 }
 
-/// Register direct inputs using the same std redirects and package aliases
-/// as compilation. Multiple spellings of one module share a dependency.
+/// Register the compiler's complete import graph. Only queried interfaces
+/// are parsed by the database. Canonical paths identify shared dependencies.
 pub fn query_inputs(path: &Path, imports: &PackageImports) -> Result<(ae_query::QueryDb, ae_query::FileId), String> {
-    let read = |p: &Path| std::fs::read_to_string(p)
-        .map_err(|e| format!("cannot read {}: {e}", p.display()));
-    let canonical = |p: &Path| p.canonicalize()
-        .map_err(|e| format!("cannot resolve {}: {e}", p.display()));
-    let entry = ae_query::FileId(0);
-    let mut db = ae_query::QueryDb::new();
-    db.set_source(entry, path.display().to_string(), read(path)?);
-    let root = canonical(path)?;
-    let mut seen = std::collections::HashSet::new();
-    let first = db.parse_file(entry).map_err(|e| e.to_string())?;
-    for (index, import) in first.imports.iter().enumerate() {
-        let resolved = imports.resolve_import(path, &root, import)?;
-        if !seen.insert(canonical(&resolved)?) {
-            continue;
+    use ae_query::{FileId, QueryDb};
+    use std::collections::VecDeque;
+
+    let mut edges = HashMap::<std::path::PathBuf, Vec<std::path::PathBuf>>::new();
+    let mut sources = HashMap::new();
+    walk_module_graph(path, imports, |parent, child| {
+        edges.entry(parent.to_owned()).or_default().push(child.to_owned());
+    }, |frame| {
+        sources.insert(frame.canonical, (frame.file, frame.source));
+        Ok(())
+    })?;
+
+    // Breadth-first numbering keeps direct import IDs independent of their
+    // transitive dependencies. Never use hash iteration to assign IDs.
+    let root = canonical_module(path)?;
+    let entry = FileId(0);
+    let mut ids = HashMap::from([(root.clone(), entry)]);
+    let mut pending = VecDeque::from([root]);
+    let mut db = QueryDb::new();
+    while let Some(module) = pending.pop_front() {
+        let id = ids[&module];
+        let (file, source) = sources.remove(&module)
+            .ok_or_else(|| format!("module changed while loading {}", module.display()))?;
+        db.set_source(id, file, source);
+        for child in edges.remove(&module).unwrap_or_default() {
+            let next = FileId(u32::try_from(ids.len()).map_err(|_| "too many modules")?);
+            let imported = *ids.entry(child.clone()).or_insert_with(|| {
+                pending.push_back(child);
+                next
+            });
+            db.register_import(id, imported);
         }
-        let imported = ae_query::FileId((index + 1) as u32);
-        db.set_source(imported, resolved.display().to_string(), read(&resolved)?);
-        db.register_import(entry, imported);
     }
     Ok((db, entry))
 }
