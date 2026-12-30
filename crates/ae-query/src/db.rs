@@ -38,7 +38,6 @@ pub struct QueryDb {
     pub(crate) interface_cache: BTreeMap<FileId, MemoEntry<Fingerprint>>,
     pub(crate) check_cache: BTreeMap<FileId, MemoEntry<CheckSummary>>,
     pub(crate) function_cache: BTreeMap<FileId, MemoEntry<FunctionDependencySummary>>,
-    pub(crate) active_deps: Vec<Vec<(QueryKey, Fingerprint)>>,
     pub(crate) recompute_counts: BTreeMap<QueryKey, u64>,
     pub(crate) stats: QueryStats,
     pub(crate) metrics: QueryMetrics,
@@ -63,7 +62,6 @@ impl QueryDb {
             interface_cache: BTreeMap::new(),
             check_cache: BTreeMap::new(),
             function_cache: BTreeMap::new(),
-            active_deps: Vec::new(),
             recompute_counts: BTreeMap::new(),
             stats: QueryStats::default(),
             metrics: QueryMetrics::default(),
@@ -172,29 +170,20 @@ impl QueryDb {
     /// Parse `file` via `ae_syntax`, returning its AST declaration summary and
     /// diagnostics. Memoized with automatic dependency tracking.
     pub fn parse_file(&mut self, file: FileId) -> Result<ParseSummary, QueryError> {
-        let (summary, fp) = self.ensure_parse_file(file)?;
-        self.record_dep(QueryKey { kind: QueryKind::ParseFile, file }, fp);
-        Ok(summary)
+        self.ensure_parse_file(file).map(|(summary, _)| summary)
     }
 
     /// Compute the deterministic fingerprint of `file`'s public interface,
     /// deliberately ignoring private declarations, function bodies, comments,
     /// and whitespace.
     pub fn public_interface_fingerprint(&mut self, file: FileId) -> Result<Fingerprint, QueryError> {
-        let fp = self.ensure_public_interface(file)?;
-        self.record_dep(
-            QueryKey { kind: QueryKind::PublicInterfaceFingerprint, file },
-            fp,
-        );
-        Ok(fp)
+        self.ensure_public_interface(file)
     }
 
     /// Check `file` using its own `parse_file` result and the
     /// `public_interface_fingerprint` of every imported dependency.
     pub fn check_file(&mut self, file: FileId) -> Result<CheckSummary, QueryError> {
-        let (summary, fp) = self.ensure_check_file(file)?;
-        self.record_dep(QueryKey { kind: QueryKind::CheckFile, file }, fp);
-        Ok(summary)
+        self.ensure_check_file(file).map(|(summary, _)| summary)
     }
 
     /// Per-function dependency edges for `file`: each function whose
@@ -207,17 +196,7 @@ impl QueryDb {
         &mut self,
         file: FileId,
     ) -> Result<FunctionDependencySummary, QueryError> {
-        let (summary, fp) = self.ensure_function_dependencies(file)?;
-        self.record_dep(QueryKey { kind: QueryKind::FunctionDependencies, file }, fp);
-        Ok(summary)
-    }
-
-    pub(crate) fn record_dep(&mut self, key: QueryKey, fp: Fingerprint) {
-        if let Some(frame) = self.active_deps.last_mut()
-            && !frame.iter().any(|(existing, _)| *existing == key)
-        {
-            frame.push((key, fp));
-        }
+        self.ensure_function_dependencies(file).map(|(summary, _)| summary)
     }
 
     pub(crate) fn record_cache_hit(&mut self) {

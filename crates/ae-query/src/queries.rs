@@ -49,9 +49,8 @@ impl QueryDb {
             .cloned()
             .ok_or(QueryError::UnknownFile(file))?;
 
-        self.active_deps.push(Vec::new());
         let source_key = QueryKey { kind: QueryKind::SourceInput, file };
-        self.record_dep(source_key, source.fingerprint);
+        let deps = vec![(source_key, source.fingerprint)];
 
         self.bump_recompute(QueryKey { kind: QueryKind::ParseFile, file });
         let imports = extract_imports(&source.path, &source.text);
@@ -71,7 +70,6 @@ impl QueryDb {
             diagnostics: recovered.diagnostics,
             fingerprint: value_fingerprint,
         };
-        let deps = self.active_deps.pop().unwrap_or_default();
 
         let prev_fp = self.parse_cache.get(&file).map(|e| e.value_fingerprint);
         let prev_changed = self.parse_cache.get(&file).map(|e| e.changed_at);
@@ -115,9 +113,8 @@ impl QueryDb {
             }
         }
 
-        self.active_deps.push(Vec::new());
         let (parsed, parse_fp) = self.ensure_parse_file(file)?;
-        self.record_dep(QueryKey { kind: QueryKind::ParseFile, file }, parse_fp);
+        let deps = vec![(QueryKey { kind: QueryKind::ParseFile, file }, parse_fp)];
 
         self.bump_recompute(QueryKey {
             kind: QueryKind::PublicInterfaceFingerprint,
@@ -129,7 +126,6 @@ impl QueryDb {
             .map(|s| s.text.as_str())
             .ok_or(QueryError::UnknownFile(file))?;
         let iface_fp = fingerprint_public_declarations(source_text, &parsed.declarations);
-        let deps = self.active_deps.pop().unwrap_or_default();
 
         let prev_fp = self.interface_cache.get(&file).map(|e| e.value_fingerprint);
         let prev_changed = self.interface_cache.get(&file).map(|e| e.changed_at);
