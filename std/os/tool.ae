@@ -1,5 +1,5 @@
 // std/os/tool.ae
-// Consolidated from: agent.ae, provider.ae, mcp.ae, oauth.ae, tool.ae, text.ae, gitignore.ae, date_iso.ae, edit_patch.ae, code_search.ae, bitset.ae, circuit_breaker.ae, prompt_template.ae, cron_match.ae, agent_ratelimit.ae, plugin.ae, filename_safe.ae, jwt_inspect.ae, glob_match.ae, ring_window.ae, retry_backoff.ae, mask_secret.ae
+// Consolidated from: agent.ae, provider.ae, mcp.ae, oauth.ae, tool.ae, text.ae, gitignore.ae, date_iso.ae, edit_patch.ae, code_search.ae, bitset.ae, circuit_breaker.ae, prompt_template.ae, cron_match.ae, agent_ratelimit.ae, plugin.ae, filename_safe.ae, jwt_inspect.ae, ring_window.ae, retry_backoff.ae, mask_secret.ae
 // Agent helpers consolidated from the agent_* micro-files (plan 5.1).
 // Provider-neutral request builders and incremental SSE normalization for the
 // OpenAI Chat/Responses, Anthropic Messages, and Gemini generateContent APIs.
@@ -13971,42 +13971,6 @@ pub fn jwt_payload(token: &string) -> ReadResult {
         ReadResult::Ok(text) => { return base64url_decode(text); }
         ReadResult::Err(reason) => { return ReadResult::Err("" + reason); }
     }
-}
-
-/// Match `text` against glob `pattern` where `*` matches any sequence of bytes
-/// and `?` matches any single byte.
-#[stable]
-pub fn glob_match(pattern: &string, text: &string) -> bool {
-    let p = bytes(pattern);
-    let t = bytes(text);
-    let pn = len(p);
-    let tn = len(t);
-    var pi: i64 = 0;
-    var ti: i64 = 0;
-    var star_pi: i64 = -1;
-    var star_ti: i64 = 0;
-
-    while ti < tn {
-        if pi < pn && (p[pi] == 63 || p[pi] == t[ti]) {
-            pi = pi + 1;
-            ti = ti + 1;
-        } else if pi < pn && p[pi] == 42 {
-            star_pi = pi;
-            star_ti = ti;
-            pi = pi + 1;
-        } else if star_pi >= 0 {
-            pi = star_pi + 1;
-            star_ti = star_ti + 1;
-            ti = star_ti;
-        } else {
-            return false;
-        }
-    }
-
-    while pi < pn && p[pi] == 42 {
-        pi = pi + 1;
-    }
-    return pi == pn;
 }
 
 /// Sum the last `window` elements of `xs` (or all elements if `len(xs) < window`).

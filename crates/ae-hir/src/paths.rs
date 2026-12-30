@@ -98,6 +98,13 @@ fn resolve_std_import(import: &str, roots: impl IntoIterator<Item = PathBuf>) ->
             if target.is_file() {
                 return Some(target);
             }
+        } else if let Some(module) = rest.strip_prefix("std/") {
+            // Structured std::os imports use the historical std/std spelling.
+            // Newly consolidated modules have no entry in the redirect table.
+            let target = root.join("os").join(module);
+            if target.is_file() {
+                return Some(target);
+            }
         }
     }
     None
@@ -172,6 +179,16 @@ mod tests {
             map.get("std/std/csv.ae").map(String::as_str),
             Some("core/text/csv.ae")
         );
+    }
+
+    #[test]
+    fn structured_os_imports_can_name_consolidated_modules() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std");
+        for module in ["format", "codec", "uuid"] {
+            let import = format!("std/std/{module}.ae");
+            let resolved = resolve_std_import(&import, [root.clone()]).unwrap();
+            assert_eq!(resolved, root.join("os").join(format!("{module}.ae")));
+        }
     }
 
     #[test]

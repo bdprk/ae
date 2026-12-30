@@ -1,5 +1,5 @@
 // std/os/codec.ae
-// Consolidated from: url.ae, url.ae, base64.ae, semver.ae, glob.ae, hex.ae, semver.ae, percent_enc.ae, version_range.ae, uri.ae, version.ae, ip.ae, mime.ae
+// Consolidated from: url.ae, url.ae, base64.ae, semver.ae, glob.ae, glob_match.ae, hex.ae, semver.ae, percent_enc.ae, version_range.ae, uri.ae, version.ae, ip.ae, mime.ae
 // RFC 3986 URL parser, percent-encoding/decoding, and query parameter lookup.
 // Pure core implementation with no allocation-crate or OS dependencies.
 // Pure standard Base64 encoder and decoder (RFC 4648) for ASCII/UTF-8 strings.
@@ -1165,6 +1165,12 @@ pub fn glob_pattern_match(pattern: &string, text: &string) -> bool {
     return pi == plen;
 }
 
+/// Match bytes using wildcards and bracket classes, including negated ranges.
+#[stable]
+pub fn glob_match(pattern: &string, text: &string) -> bool {
+    return glob_pattern_match(pattern, text);
+}
+
 /// Return a new vector containing every entry in `items` that matches
 /// `pattern`, preserving their original order.
 pub fn glob_filter(pattern: &string, items: &Vec[string]) -> Vec[string] {
@@ -1322,19 +1328,6 @@ pub fn semver_cmp(a: SemVer, b: SemVer) -> i64 {
     return 0;
 }
 
-/// Parse a non-negative base-10 integer string, returning `-1` on invalid input.
-fn parse_nonneg(s: &string) -> i64 {
-    let n = len(s);
-    if n == 0 { return -1; }
-    match parse_int(s) {
-        IntResult::Ok(v) => {
-            if v < 0 { return -1; }
-            return v;
-        }
-        IntResult::Err(_) => { return -1; }
-    }
-}
-
 /// Parse `"MAJOR.MINOR.PATCH"` (optional leading `v`) into `SemVer`.
 /// Returns `SemVer { major: -1, minor: -1, patch: -1 }` on malformed input.
 #[stable]
@@ -1343,17 +1336,11 @@ pub fn semver_parse(text: &string) -> SemVer {
     if starts_with(s, "v") || starts_with(s, "V") {
         s = to_string(slice(s, 1, len(s)));
     }
-    let parts = split(s, ".");
-    if len(parts) != 3 {
+    let parsed = semver_parse_strict(s);
+    if !parsed.valid {
         return SemVer { major: -1, minor: -1, patch: -1 };
     }
-    let maj = parse_nonneg(parts[0]);
-    let mn = parse_nonneg(parts[1]);
-    let pat = parse_nonneg(parts[2]);
-    if maj < 0 || mn < 0 || pat < 0 {
-        return SemVer { major: -1, minor: -1, patch: -1 };
-    }
-    return SemVer { major: maj, minor: mn, patch: pat };
+    return SemVer { major: parsed.major, minor: parsed.minor, patch: parsed.patch };
 }
 
 /// Return `true` if `v` is a valid parsed `SemVer`.
@@ -1380,9 +1367,10 @@ pub fn semver_patch(v: SemVer) -> i64 {
     return v.patch;
 }
 
-/// Render `v` as `MAJOR.MINOR.PATCH`.
+/// Render `v` as `MAJOR.MINOR.PATCH`, or an empty string for an invalid version.
 #[stable]
 pub fn semver_to_string(v: SemVer) -> string {
+    if !semver_valid(v) { return ""; }
     return to_string(v.major) + "." + to_string(v.minor) + "." + to_string(v.patch);
 }
 

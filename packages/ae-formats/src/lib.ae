@@ -1,13 +1,9 @@
 // Official AE package: ae-formats (csv, ini, base64, hex, semver, uuid, glob, url).
 
-use std::os::csv;
+use std::os::format;
 use std::os::ini;
-use std::os::base64;
-use std::os::hex;
-use std::os::semver;
-use std::os::uuid_fmt;
-use std::os::glob_match;
-use std::os::url;
+use std::os::codec;
+use std::os::uuid;
 
 /// Encode text for an inline data URL using standard Base64.
 pub fn formats_data_url(media_type: &string, text: &string) -> string {

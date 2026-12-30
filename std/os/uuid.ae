@@ -16,7 +16,7 @@ fn invalid_uuid() -> Uuid {
     return Uuid { hi: 0, lo: 0, valid: false };
 }
 
-fn hex_nibble(b: i64) -> i64 {
+fn uuid_hex_nibble(b: i64) -> i64 {
     if b >= 48 && b <= 57 {
         return b - 48;
     }
@@ -33,7 +33,7 @@ fn parse_hex_range(raw: &Vec[i64], start: i64, end: i64, init: i64) -> i64 {
     var acc = init;
     var i = start;
     while i < end {
-        let nib = hex_nibble(raw[i]);
+        let nib = uuid_hex_nibble(raw[i]);
         if nib < 0 {
             return -1;
         }
@@ -46,7 +46,7 @@ fn parse_hex_range(raw: &Vec[i64], start: i64, end: i64, init: i64) -> i64 {
 fn check_hex_range(raw: &Vec[i64], start: i64, end: i64) -> bool {
     var i = start;
     while i < end {
-        if hex_nibble(raw[i]) < 0 {
+        if uuid_hex_nibble(raw[i]) < 0 {
             return false;
         }
         i += 1;

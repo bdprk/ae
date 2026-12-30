@@ -467,7 +467,7 @@ std/std/date_iso.ae -> os/tool.ae
 std/std/edit_patch.ae -> os/tool.ae
 std/std/filename_safe.ae -> os/tool.ae
 std/std/gitignore.ae -> os/tool.ae
-std/std/glob_match.ae -> os/tool.ae
+std/std/glob_match.ae -> os/codec.ae
 std/std/jwt_inspect.ae -> os/tool.ae
 std/std/mask_secret.ae -> os/tool.ae
 std/std/mcp.ae -> os/tool.ae
