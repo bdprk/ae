@@ -84,7 +84,7 @@ impl<'a> Parser<'a> {
                     }
                 }
                 self.seek_scalar_offset(operand.range.start);
-                let (value, call_ty) = match self.lower_shared_value(Some(Kind::Question), true) {
+                let (value, call_ty) = match self.lower_shared_value(Some(Kind::Question)) {
                     Some(pair) => pair,
                     None if self.shared_propagation_operand(operand) => {
                         self.seek_scalar_offset(operand.range.start);
@@ -189,14 +189,6 @@ impl<'a> Parser<'a> {
                     }
                     let (value, ty) = self.lower_scalar_body_expression(element, slots)?;
                     self.seek_scalar_offset(element.range.end);
-                    // An owned element (string, nested vector, owned
-                    // struct) moves into the literal; a view element is
-                    // copied instead (the codegen decides by shape).
-                    if self.is_owned(ty)
-                        && let Expr::Variable(source, ..) = &value
-                    {
-                        self.legacy_borrow.moved.insert(*source);
-                    }
                     element_type = Some(self.check_numeric_vector_element(element_type, ty)?);
                     values.push(value);
                 }
@@ -305,14 +297,6 @@ impl<'a> Parser<'a> {
                     .as_ref()
                     .map(|moved| moved.elem_ty)
                     .unwrap_or(ty);
-                // Binding an owned value moves it: the new slot owns what
-                // the old one did, and later reads of the source fail with
-                // E0102 (the typed route's rule).
-                if self.is_owned(ty)
-                    && let Expr::Variable(source, ..) = &value
-                {
-                    self.legacy_borrow.moved.insert(*source);
-                }
                 self.check_view_binding(mutable, ty)?;
                 // A view read through a raw pointer borrows a heap slot:
                 // using it directly (print, compare, a borrow argument)
@@ -478,11 +462,6 @@ impl<'a> Parser<'a> {
                 return Err(self
                     .fail("cannot move a field out of a struct; use it where a borrow works")
                     .with_code("E0106"));
-            }
-            if self.is_owned(actual)
-                && let Expr::Variable(slot, ..) = &value
-            {
-                self.legacy_borrow.moved.insert(*slot);
             }
             values.push(value);
         }

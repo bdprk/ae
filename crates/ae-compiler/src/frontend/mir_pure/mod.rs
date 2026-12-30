@@ -7,6 +7,7 @@
 mod builder;
 mod builtins;
 mod diag;
+pub(super) use diag::attach_source_range;
 mod expr;
 mod interp;
 mod place;
@@ -17,7 +18,7 @@ pub use interp::interpret_pure_mir_path_with_args;
 
 use std::path::Path;
 
-use ae_mir::{Body, format_body, validate};
+use ae_mir::{Body, format_body};
 
 use self::builder::PureMirBuilder;
 pub(super) use self::builder::lower_program_to_pure_mir;
@@ -46,9 +47,7 @@ pub fn compile_path_pure_mir_bodies_with_imports(
     imports: &PackageImports,
 ) -> Result<Vec<Body>, String> {
     let program = loader::load_program_with_imports(path, imports)?;
-    let mut bodies = lower_program_to_pure_mir(&program)?;
-    optimize_and_check_program_bodies(&mut bodies, &program)?;
-    Ok(bodies)
+    compile_program_pure_mir_bodies(&program)
 }
 
 /// [`compile_path_pure_mir_bodies_with_imports`] returning the loaded source
@@ -58,18 +57,8 @@ pub fn compile_path_pure_mir_tracked_with_imports(
     imports: &PackageImports,
 ) -> Result<TrackedPureMir, String> {
     let (program, units) = loader::load_with_units_and_imports(path, imports).map_err(String::from)?;
-    let mut bodies = lower_program_to_pure_mir(&program)?;
-    optimize_and_check_program_bodies(&mut bodies, &program)?;
+    let bodies = compile_program_pure_mir_bodies(&program)?;
     Ok(TrackedPureMir { bodies, units })
-}
-
-pub(super) fn optimize_and_check_program_bodies(
-    bodies: &mut Vec<Body>,
-    program: &Program,
-) -> Result<(), String> {
-    ae_mir::optimize_and_check(bodies, |body, errors| {
-        diag::borrowck_diagnostic(program, body, &errors[0]).to_string()
-    })
 }
 
 mod pipeline;

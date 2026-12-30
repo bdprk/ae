@@ -331,12 +331,12 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         parser.bindings.binding_ranges.insert(7, binding..binding + 4);
 
         parser.cursor.pos = print_token + 2;
-        assert!(parser.lower_shared_value(Some(Kind::Semi), false).is_none());
+        assert!(parser.lower_shared_value(Some(Kind::Semi)).is_none());
         assert_eq!(parser.cursor.pos, print_token + 2);
 
         parser.cursor.pos = condition_token;
         assert!(matches!(
-            parser.lower_shared_value(Some(Kind::LBrace), false),
+            parser.lower_shared_value(Some(Kind::LBrace)),
             Some((Expr::Variable(7, Type::Bool, _, _), Type::Bool)),
         ));
         assert_eq!(*parser.current(), Kind::LBrace);
@@ -346,7 +346,7 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         parser.cursor.pos = parser.cursor.tokens.partition_point(|token| token.offset < vector_offset);
         let vec_f64 = Type::Vector(parser.tables.ctx.intern_vector_elem(Type::Float(FloatTy::F64)));
         assert!(matches!(
-            parser.lower_shared_value(Some(Kind::Semi), true),
+            parser.lower_shared_value(Some(Kind::Semi)),
             Some((Expr::VecLit(values, ty, _, _), ret_ty)) if ty == vec_f64 && ret_ty == vec_f64 && values.len() == 2
         ));
         let binding = source.find("var value").unwrap() + 4;
@@ -356,7 +356,7 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
             let cast = source.find(prefix).unwrap();
             parser.cursor.pos = parser.cursor.tokens.partition_point(|token| token.offset < cast);
             assert!(matches!(
-                parser.lower_shared_value(Some(Kind::Semi), false),
+                parser.lower_shared_value(Some(Kind::Semi)),
                 Some((Expr::BorrowAs(operand, actual, 1, column), ty))
                     if matches!(*operand, Expr::Variable(12, Type::Bool, _, _))
                         && actual == mutable && matches!(ty, Type::PtrMut(_)) == mutable
@@ -369,7 +369,7 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         let cast = source.find("&mut value").unwrap();
         let start = parser.cursor.tokens.partition_point(|token| token.offset < cast);
         parser.cursor.pos = start;
-        assert!(parser.lower_shared_value(Some(Kind::Semi), false).is_none());
+        assert!(parser.lower_shared_value(Some(Kind::Semi)).is_none());
         assert_eq!(parser.cursor.pos, start);
 
         let binding = source.find("let raw").unwrap() + 4;
@@ -379,7 +379,7 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         let cast = source.find("raw as").unwrap();
         parser.cursor.pos = parser.cursor.tokens.partition_point(|token| token.offset < cast);
         assert!(matches!(
-            parser.lower_shared_value(Some(Kind::Semi), false),
+            parser.lower_shared_value(Some(Kind::Semi)),
             Some((Expr::PtrCast(operand, true, id, _, column), Type::PtrMut(pointee)))
                 if matches!(*operand, Expr::Variable(13, ty, _, _) if ty == raw)
                     && id == pointee && parser.tables.ctx.ptr_pointee(id) == Type::Float(FloatTy::F64)

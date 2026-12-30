@@ -281,13 +281,6 @@ impl<'a> Parser<'a> {
             self.seek_scalar_offset(atom.range.end);
         }
         self.check_value_argument_type(callee_name, index, expected, actual, Some(&argument.range))?;
-        // An owned aggregate passed by value moves: later uses
-        // are rejected (E0102), and the drops pass trims the
-        // Frees lists for this slot.
-        if self.is_owned(actual)
-            && let Expr::Variable(slot, ..) = &value {
-                self.legacy_borrow.moved.insert(*slot);
-            }
         Ok(Argument::Value(value))
     }
 

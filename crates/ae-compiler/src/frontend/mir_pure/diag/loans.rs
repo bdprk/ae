@@ -191,6 +191,28 @@ pub(super) fn intrinsic_name<'a>(body: &'a Body, func: &ae_mir::Operand) -> Opti
     }
 }
 
+pub(super) fn moved_capture_call<'a>(
+    program: &'a Program,
+    body: &Body,
+    error: &BorrowError,
+    place: &Place,
+) -> Option<&'a str> {
+    let block = body.basic_blocks.get(error.location.block.index())?;
+    if error.location.statement_index != block.statements.len() {
+        return None;
+    }
+    let term = block.terminator.as_ref()?;
+    let span = term.span.as_ref()?;
+    let TerminatorKind::Call { func: ae_mir::Operand::Constant(c), args, .. } = &term.kind else {
+        return None;
+    };
+    let ae_mir::ConstValue::FnDef(id) = c.value else { return None };
+    let (name, captures) = program.ctx.closure_calls.get(&(id.0 as usize, span.line, span.column))?;
+    args.iter().take(*captures)
+        .any(|arg| matches!(arg, ae_mir::Operand::Move(p) if p == place))
+        .then_some(name.as_str())
+}
+
 pub(super) fn self_assignment_move(body: &Body, error: &BorrowError, place: &Place) -> bool {
     drop_then_assign(body, error, place)
         && body
@@ -247,10 +269,14 @@ pub(super) fn fill_byte_range(span: &mut Span, width: usize) {
     let Ok(text) = std::fs::read_to_string(file) else {
         return;
     };
-    let Some(start) = byte_offset(&text, span.line, span.column) else {
+    fill_source_range(span, width, &text);
+}
+
+pub(super) fn fill_source_range(span: &mut Span, width: usize, text: &str) {
+    let Some(start) = byte_offset(text, span.line, span.column) else {
         return;
     };
-    let end = (start + width).min(text.len());
+    let end = text.ceil_char_boundary((start + width).min(text.len()));
     span.range = start..end.max(start);
 }
 

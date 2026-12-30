@@ -1,5 +1,4 @@
 use crate::frontend::*;
-use crate::frontend::parser::moved_value_hint;
 
 impl<'a> Parser<'a> {
     pub(super) fn try_lower_builtin_collection(
@@ -20,15 +19,11 @@ impl<'a> Parser<'a> {
                     // is a compile-time constant, and a vector or map length
                     // borrows the slot. Either way the variable must not be
                     // moved.
-                    if let ExpressionKind::Atom(Kind::Ident(argument_name)) = &argument.kind
+                    if let ExpressionKind::Atom(Kind::Ident(_)) = &argument.kind
                         && let Some(&def) = self.resolved_expressions().scalar_reads.get(&argument.range.start)
                         && let Some(&(slot, ty)) = slots.get(&def)
                     {
                                 self.seek_scalar_offset(argument.range.start);
-                                if self.legacy_borrow.moved.contains(&slot) {
-                                    return Err(moved_value_hint(self.binding_label(
-                                        self.fail(&format!("cannot use '{argument_name}' because it was moved")).with_code("E0102"), slot)));
-                                }
                                 if let Type::ArrayOf(_, n) = ty {
                                     self.seek_scalar_offset(expression.range.end);
                                     return Ok(Some((Expr::Number(n as i64), Type::Int(IntTy::I64))));
@@ -50,7 +45,13 @@ impl<'a> Parser<'a> {
                     }
                     if !matches!(ty, Type::String | Type::StrView | Type::Vector(_) | Type::VectorRef(_) | Type::MapOf(_) | Type::MapRef(_) | Type::Slice(_) | Type::SliceMut(_)) {
                         self.seek_scalar_offset(expression.range.end);
-                        return Err(self.fail("len expects a string, vec, map, array, or slice variable"));
+                        let error = self.fail("len expects a string, vec, map, array, or slice variable");
+                        if !matches!(value, Expr::Variable(..)) || !self.is_owned(ty) {
+                            return Err(error);
+                        }
+                        // Keep the read visible to MIR. A moved operand takes
+                        // precedence over the invalid length operation.
+                        self.tables.ctx.defer_stmt_error(error);
                     }
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::Len(Box::new(value), line, column), Type::Int(IntTy::I64)))

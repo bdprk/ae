@@ -223,13 +223,6 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("expected expression").with_code("E0011"));
                     };
                     let (value, handle_ty) = self.lower_scalar_body_expression(handle, slots)?;
-                    // `wait` consumes the handle: the typed reader parsed it
-                    // with the moving flag, so the same slot bookkeeping
-                    // applies here.
-                    if self.is_owned(handle_ty)
-                        && let Expr::Variable(slot, ..) = &value {
-                            self.legacy_borrow.moved.insert(*slot);
-                        }
                     self.seek_scalar_offset(expression.range.end);
                     let Type::Thread(tid) = handle_ty else {
                         return Err(self.fail("wait expects a thread handle").with_code("E0601"));

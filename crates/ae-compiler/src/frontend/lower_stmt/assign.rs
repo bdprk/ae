@@ -5,7 +5,6 @@ use std::ops::Range;
 
 use crate::frontend::context::TypeDisplay;
 use crate::frontend::lower_expr::{FieldChain, resolve_field_chain};
-use crate::frontend::parser::moved_self_assignment_hint;
 use crate::frontend::route_body_stmt::compound_assignment_operator;
 use crate::frontend::{
     Expr, FieldMove, IntTy, Kind, MapKind, MapPlace, Parser, Statement, Type,
@@ -106,13 +105,6 @@ impl<'a> Parser<'a> {
             self.seek_scalar_offset(value.range.start);
             let (line, column) = self.position();
             let (lowered_value, actual) = self.lower_scalar_body_expression(value, slots)?;
-            // An owned value moves into the field; the source slot is
-            // forfeited, exactly like a struct literal field.
-            if self.is_owned(actual)
-                && let Expr::Variable(source, ..) = &lowered_value
-            {
-                self.legacy_borrow.moved.insert(*source);
-            }
             // ADR-0250 assignment rung: an owned field on the right side
             // moves into the written field; only that leaf leaves the
             // source struct.
@@ -214,10 +206,6 @@ impl<'a> Parser<'a> {
         }
         self.seek_scalar_offset(value.range.start);
         let (line, column) = self.position();
-        // The right-hand side may not consume the target itself.
-        // Assigning to an already-moved variable is a legal
-        // re-initialization, so the flag clears either way.
-        let moved_before = self.legacy_borrow.moved.contains(&slot);
         // B2: an empty vector literal assigned to a typed vector
         // takes its element type from the target binding.
         let (raw, raw_ty) = if let ae_syntax::expression::ExpressionKind::Vector(elements) =
@@ -230,15 +218,6 @@ impl<'a> Parser<'a> {
             self.lower_scalar_body_expression(value, slots)?
         };
         let (rhs, rhs_ty) = self.coerce_to_fn(raw, raw_ty, ty, &format!("cannot assign to '{name}'"))?;
-        // An owned right-hand side moves into the target: the source
-        // slot's Frees is trimmed, and assigning the target to itself
-        // fails as a same-statement move (the typed rule).
-        if self.is_owned(rhs_ty)
-            && let Expr::Variable(source, ..) = &rhs
-        {
-            self.seek_scalar_offset(value.range.end);
-            self.legacy_borrow.moved.insert(*source);
-        }
         // ADR-0250 assignment rung: `dest = source.path` moves one owned
         // field out of a local struct into the existing binding. Only that
         // leaf is forfeited; the source's remaining fields release at scope
@@ -283,18 +262,16 @@ impl<'a> Parser<'a> {
         if !compound_plus_view {
             self.check_assignment_type(name, ty, rhs_ty, Some(&value.range))?;
         }
-        let consumed_target = self.legacy_borrow.moved.contains(&slot) && !moved_before;
-        if consumed_target {
-            return Err(moved_self_assignment_hint(self.binding_label(
-                self.error_at(
-                    target.range.start,
-                    &format!("cannot assign to '{name}' because it was moved in the same statement"),
-                )
-                .with_code("E0102"),
-                slot,
-            )));
+        // Check the explicit RHS before expanding a compound assignment:
+        // the implicit left operand of += is allowed to reuse its buffer.
+        if self.is_owned(ty) && crate::frontend::move_effects::consumes_target(&rhs, slot) {
+            let error = self.error_at(target.range.start, &format!(
+                "cannot assign to '{name}' because it was moved in the same statement"
+            )).with_code("E0102");
+            return Err(self.binding_label(error, slot).with_suggestion(
+                "This call consumes the value being assigned to; bind the result to a new name, or read its fields into locals first.",
+            ));
         }
-        self.legacy_borrow.moved.remove(&slot);
         let value = if let Some(op) = compound {
             let lhs = Expr::Variable(slot, ty, line, column);
             Expr::Binary(Box::new(lhs), op, Box::new(rhs), line, column, ty)

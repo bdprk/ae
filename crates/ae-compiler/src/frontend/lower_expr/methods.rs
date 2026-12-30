@@ -1,5 +1,4 @@
 use crate::frontend::*;
-use crate::frontend::parser::SharedExpressionEffects;
 
 impl<'a> Parser<'a> {
     pub(super) fn lower_scalar_method_call(

@@ -46,11 +46,9 @@ impl<'a> Parser<'a> {
             Some(def) => {
                 let params = def.signature.params.clone();
                 let mut nodes_left = 128;
-                let mut effects = SharedExpressionEffects::default();
-                let Some(args) = self.lower_shared_call_arguments(arguments, &params, 64, &mut nodes_left, &mut effects) else {
+                let Some(args) = self.lower_shared_call_arguments(arguments, &params, 64, &mut nodes_left) else {
                     return Ok(None);
                 };
-                self.commit_shared_effects(effects);
                 self.seek_scalar_offset(expression.range.end);
                 Ok(Some((self.call_at(expression.range.end, def.signature.id, args, def.signature.ret), def.signature.ret)))
             }
@@ -126,9 +124,7 @@ impl<'a> Parser<'a> {
         };
         let (id, params, ret) = instance;
         let mut nodes_left = 128;
-        let mut effects = SharedExpressionEffects::default();
-        let args = self.lower_shared_call_arguments(arguments, &params, 64, &mut nodes_left, &mut effects)?;
-        self.commit_shared_effects(effects);
+        let args = self.lower_shared_call_arguments(arguments, &params, 64, &mut nodes_left)?;
         self.seek_scalar_offset(expression.range.end);
         Some((self.call_at(expression.range.end, id, args, ret), ret))
     }
@@ -206,11 +202,6 @@ impl<'a> Parser<'a> {
                 continue;
             }
             self.check_value_argument_type(callee_name, index, expected, actual, Some(&argument.range))?;
-            if self.is_owned(actual)
-                && let Expr::Variable(source, ..) = &value
-            {
-                self.legacy_borrow.moved.insert(*source);
-            }
             args.push(Argument::Value(value));
         }
         if args.len() != params.len() {

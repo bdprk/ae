@@ -184,7 +184,6 @@ impl Parser<'_> {
                     if !matches!(ty, Type::Int(IntTy::I64) | Type::Bool | Type::Float(FloatTy::F64) | Type::String | Type::Vector(_) | Type::MapOf(_) | Type::Struct(_) | Type::Enum(..) | Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan | Type::Exec | Type::Pool) {
                         return Err(self.fail("spawn moves its captures into the thread; this capture's storage cannot cross").with_code("E0501"));
                     }
-                    if self.is_owned(*ty) { self.legacy_borrow.moved.insert(*outer_id); }
                     slots.push(Expr::Variable(*outer_id, *ty, 0, 0));
                 }
                 let tid = self.intern_thread(def.ret);
@@ -418,10 +417,6 @@ impl Parser<'_> {
         let ty = if op == Kind::Plus && (stringlike(lhs_ty) || stringlike(rhs_ty)) {
             if !stringlike(lhs_ty) || !stringlike(rhs_ty) {
                 return Err(self.fail("'+' requires two strings, two string views, or two integers"));
-            }
-            // Concatenation consumes owned variables and copies borrowed views.
-            if let Expr::Variable(id, Type::String, ..) = &lhs_expr {
-                self.legacy_borrow.moved.insert(*id);
             }
             Type::String
         } else {

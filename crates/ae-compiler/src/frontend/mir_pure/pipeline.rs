@@ -7,10 +7,19 @@ pub(in crate::frontend) fn program_borrowck_diagnostics(program: &Program) -> Re
 
 /// Lowers, optimizes, validates, and borrow-checks an already parsed program.
 pub(in crate::frontend) fn compile_program_pure_mir_bodies(program: &Program) -> Result<Vec<Body>, String> {
+    checked_program_bodies(program, ae_mir::OptimizationScope::Program).map_err(String::from)
+}
+
+pub(in crate::frontend) fn checked_program_bodies(
+    program: &Program,
+    scope: ae_mir::OptimizationScope,
+) -> Result<Vec<Body>, loader::FrontendError> {
     let mut bodies = lower_program_to_pure_mir(program)?;
-    optimize_and_check_program_bodies(&mut bodies, program)?;
+    ae_mir::optimize_and_check_with(&mut bodies, scope, |body, errors| {
+        loader::FrontendError::Diagnostic(diag::borrowck_diagnostic(program, body, &errors[0]))
+    })?;
     if let Some(diagnostic) = program.ctx.take_deferred_stmt_error() {
-        return Err(diagnostic.to_string());
+        return Err(loader::FrontendError::Diagnostic(diagnostic.clone()));
     }
     Ok(bodies)
 }
@@ -53,27 +62,9 @@ pub(in crate::frontend) fn format_optimized_pure_mir_path_with_imports(
     path: &Path,
     imports: &PackageImports,
 ) -> Result<String, String> {
-    let mut bodies = lower_path_with_imports(path, imports)?;
-    for body in &mut bodies {
-        ae_mir::opt::optimize_body(body);
-        if let Err(errors) = validate(body) {
-            let formatted = errors
-                .iter()
-                .map(|e| e.to_string())
-                .collect::<Vec<_>>()
-                .join("; ");
-            return Err(format!("MIR validation failed for `{}`: {formatted}", body.name));
-        }
-    }
-    let mut out = String::new();
-    for (idx, body) in bodies.iter().enumerate() {
-        if idx > 0 {
-            out.push('\n');
-        }
-        out.push_str(&format_body(body));
-        out.push('\n');
-    }
-    Ok(out)
+    let program = loader::load_program_with_imports(path, imports)?;
+    let bodies = checked_program_bodies(&program, ae_mir::OptimizationScope::Function)?;
+    Ok(format_bodies(&bodies))
 }
 
 /// Lowers and deterministically formats every function in the AE program at `path`.
@@ -86,9 +77,11 @@ pub fn format_pure_mir_path_with_imports(
     path: &Path,
     imports: &PackageImports,
 ) -> Result<String, String> {
-    let program = loader::load_program_with_imports(path, imports)?;
-    let mut bodies = lower_program_to_pure_mir(&program)?;
-    optimize_and_check_program_bodies(&mut bodies, &program)?;
+    let bodies = compile_path_pure_mir_bodies_with_imports(path, imports)?;
+    Ok(format_bodies(&bodies))
+}
+
+fn format_bodies(bodies: &[Body]) -> String {
     let mut out = String::new();
     for (idx, body) in bodies.iter().enumerate() {
         if idx > 0 {
@@ -97,7 +90,7 @@ pub fn format_pure_mir_path_with_imports(
         out.push_str(&format_body(body));
         out.push('\n');
     }
-    Ok(out)
+    out
 }
 
 pub(in crate::frontend) fn lower_path_with_imports(

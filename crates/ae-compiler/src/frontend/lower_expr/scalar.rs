@@ -55,15 +55,6 @@ impl<'a> Parser<'a> {
                     values.push(self.lower_prefix(operator.clone(), operand, position, fact)?);
                 }
                 Step::Left(expression, left, operator, right) => {
-                    let lhs = values.last().expect("left operand");
-                    // A string `+` consumes its left operand before the right
-                    // side is even read: the typed route's postfix layer marks it
-                    // when the operator follows, so `s + s` fails on the second
-                    // read with E0102 (the source's move is already in effect).
-                    if *operator == Kind::Plus && matches!(lhs.1, Type::String | Type::StrView)
-                        && let Expr::Variable(id, Type::String, ..) = &lhs.0 {
-                            self.legacy_borrow.moved.insert(*id);
-                        }
                     self.seek_scalar_offset(left.range.end);
                     let position = self.position();
                     work.push(Step::Right(expression, operator, position));
@@ -73,15 +64,6 @@ impl<'a> Parser<'a> {
                     let rhs = values.pop().expect("right operand");
                     let lhs = values.pop().expect("left operand");
                     self.seek_scalar_offset(expression.range.end);
-                    // The right operand is consumed by the same `+`; the left
-                    // one's move is already recorded above.
-                    let concat = *operator == Kind::Plus
-                        && matches!(lhs.1, Type::String | Type::StrView)
-                        && matches!(rhs.1, Type::String | Type::StrView);
-                    if concat
-                        && let Expr::Variable(id, Type::String, ..) = &rhs.0 {
-                            self.legacy_borrow.moved.insert(*id);
-                        }
                     let fact = self.resolved_expressions().scalar_expression_types.get(&expression.range).copied();
                     values.push(self.lower_infix(lhs, operator.clone(), rhs, position, fact)?);
                 }
@@ -249,11 +231,6 @@ impl<'a> Parser<'a> {
                         return Err(self.error_at(target.start, &format!("unknown trait '{trait_name}'")).with_code("E0301"));
                     };
                     let vtid = self.register_dyn_vtable_for(tid, from, target.start)?;
-                    if self.is_owned(from)
-                        && let Expr::Variable(slot, ..) = &operand
-                    {
-                        self.legacy_borrow.moved.insert(*slot);
-                    }
                     let end = self.cursor.tokens.partition_point(|token| token.offset < expression.range.end);
                     let token = self.cursor.tokens.get(end).ok_or_else(|| self.fail("expected the end of the trait-object cast"))?;
                     return Ok((Expr::DynCast(Box::new(operand), vtid, token.line, token.column), Type::DynTrait(tid)));
@@ -358,10 +335,6 @@ impl<'a> Parser<'a> {
                     }
                     let (value, ty) = self.lower_scalar_body_expression(element, slots)?;
                     self.seek_scalar_offset(element.range.end);
-                    if self.is_owned(ty)
-                        && let Expr::Variable(source, ..) = &value {
-                            self.legacy_borrow.moved.insert(*source);
-                        }
                     element_type = Some(self.check_numeric_vector_element(element_type, ty)?);
                     values.push(value);
                 }

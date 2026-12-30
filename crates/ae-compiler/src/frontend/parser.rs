@@ -2,24 +2,6 @@
 use super::route_marks::*;
 use super::*;
 
-#[derive(Default)]
-pub(super) struct SharedExpressionEffects {
-    pub(super) moves: Vec<usize>,
-}
-
-/// The remedy attached to a use-after-move diagnostic. The move is not tracked
-/// to a byte range, so this names both available fixes instead of pointing at a
-/// site that may not exist.
-pub(super) fn moved_value_hint(diagnostic: ae_span::Diagnostic) -> ae_span::Diagnostic {
-    diagnostic.with_suggestion("Owned values move on assignment or when passed by value; read what you need before the move, or build a fresh value.")
-}
-
-/// The remedy for `s = f(s)`, where the assignment target is consumed by the
-/// call on its own right-hand side.
-pub(super) fn moved_self_assignment_hint(diagnostic: ae_span::Diagnostic) -> ae_span::Diagnostic {
-    diagnostic.with_suggestion("This call consumes the value being assigned to; bind the result to a new name, or read its fields into locals first.")
-}
-
 impl<'a> Parser<'a> {
     pub(super) fn current(&self) -> &Kind {
         &self.cursor.tokens[self.cursor.pos].kind

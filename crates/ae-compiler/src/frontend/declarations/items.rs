@@ -118,8 +118,6 @@ impl Parser<'_> {
         self.bindings.binding_ranges.clear();
         self.bindings.next_var = 0;
         self.bindings.scopes.clear();
-        self.legacy_borrow = LegacyBorrowState::default();
-        self.sig.fn_once_slots.clear();
         let mut params = Vec::new();
         if *self.current() != Kind::RParen {
             loop {
@@ -165,20 +163,11 @@ impl Parser<'_> {
                 if RESERVED.contains(&param.as_str()) { return Err(self.fail(&format!("'{param}' is a built-in name and cannot be a parameter"))); }
                 if self.bindings.names.contains_key(&param) { return Err(self.fail(&format!("duplicate parameter '{param}'"))); }
                 self.take(Kind::Colon)?;
-                let mut is_fn_once_param = false;
-                if let Some(p) = parsed
-                    && self.sig.fn_once_type_params.contains(self.cursor.source[p.ty.clone()].trim())
-                {
-                    is_fn_once_param = true;
-                }
                 let ty = self.parameter_type()?;
                 // A `&mut Type` parameter exists to be written through, so
                 // its slot is mutable without a `var` spelling (ADR-0185).
                 let mutable = mutable || matches!(ty, Type::StructMut(_));
                 let var_id = self.bindings.next_var; self.bindings.next_var += 1;
-                if is_fn_once_param {
-                    self.sig.fn_once_slots.insert(var_id);
-                }
                 self.remember_slot_name(var_id, &param);
                 self.bindings.names.insert(param, (var_id, mutable, ty));
                 self.bindings.binding_ranges.insert(var_id, binding_range);
@@ -305,15 +294,9 @@ impl Parser<'_> {
         self.tables.generics.next_fn_id += 1;
         let mut subst = HashMap::new();
         let mut trait_bounds = HashMap::new();
-        let mut fn_once_type_params = std::collections::HashSet::new();
         for (index, param) in def.params.iter().enumerate() {
             subst.insert(param.clone(), args[index]);
             trait_bounds.insert(param.clone(), def.trait_bounds[index].clone());
-            if def.bounds[index].iter().any(|b| matches!(b, Bound::Callable(CallableKind::FnOnce, _)))
-                && !def.bounds[index].iter().any(|b| matches!(b, Bound::Callable(CallableKind::Fn | CallableKind::FnMut, _)))
-            {
-                fn_once_type_params.insert(param.clone());
-            }
         }
         let previous_edition = self.tables.ctx.current_edition();
         self.tables.ctx.set_current_edition(self.tables.ctx.edition_for(Path::new(&def.file)));
@@ -345,10 +328,8 @@ impl Parser<'_> {
                 fn_name: def.name.clone(),
                 subst,
                 trait_bounds,
-                fn_once_type_params,
                 ..FnSignatureContext::default()
             },
-            legacy_borrow: LegacyBorrowState::default(),
         };
         let parsed = sub.function_rest_with_parameters(false, id, def.bindings.as_deref());
         let mut nested = std::mem::take(&mut sub.tables.pending);
@@ -448,7 +429,6 @@ impl Parser<'_> {
                 inherent_impl: true,
                 ..FnSignatureContext::default()
             },
-            legacy_borrow: LegacyBorrowState::default(),
         };
         let parsed = sub.function_rest(false, id);
         let mut nested = std::mem::take(&mut sub.tables.pending);

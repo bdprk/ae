@@ -17,13 +17,20 @@ pub fn check_source_diagnostic(source: &str) -> Result<(), FrontendDiagnostic> {
     let mut next_id = 0usize;
     let functions = parse_source("", source, &mut shared, &mut structs, &mut struct_names, &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id)?;
     let program = Program { files: vec![functions], structs, enums, ctx };
-    mir_pure::compile_program_pure_mir_bodies(&program).map_err(|message| ae_span::Diagnostic {
-        code: None,
-        message,
-        primary: None,
-        secondary: Vec::new(),
-        suggestions: Vec::new(),
-    })?;
+    mir_pure::checked_program_bodies(&program, ae_mir::OptimizationScope::Program)
+        .map_err(|error| match error {
+            loader::FrontendError::Diagnostic(mut diagnostic) => {
+                mir_pure::attach_source_range(&mut diagnostic, source);
+                diagnostic
+            }
+            other => ae_span::Diagnostic {
+                code: None,
+                message: String::from(other),
+                primary: None,
+                secondary: Vec::new(),
+                suggestions: Vec::new(),
+            },
+        })?;
     Ok(())
 }
 #[allow(dead_code)] // exercised by in-memory unit tests

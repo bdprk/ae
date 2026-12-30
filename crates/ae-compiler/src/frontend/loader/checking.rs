@@ -149,13 +149,10 @@ pub fn check_path_diagnostic_with_imports(path: &Path, imports: &PackageImports)
         }
         other => {
             let loaded = other?;
-            if let Ok(diagnostics) = super::super::mir_pure::program_borrowck_diagnostics(&loaded.program)
-                && let Some(first) = diagnostics.into_iter().next()
-            {
-                return Err(FrontendError::Diagnostic(first));
-            }
-            super::super::mir_pure::compile_program_pure_mir_bodies(&loaded.program)
-                .map_err(FrontendError::Legacy)?;
+            super::super::mir_pure::checked_program_bodies(
+                &loaded.program,
+                ae_mir::OptimizationScope::Program,
+            )?;
             Ok(())
         }
     }

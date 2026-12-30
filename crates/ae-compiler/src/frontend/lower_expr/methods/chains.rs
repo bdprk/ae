@@ -23,8 +23,7 @@ impl<'a> Parser<'a> {
         {
             let params = signature.params[1..].to_vec();
             let mut nodes_left = 128;
-            let mut effects = SharedExpressionEffects::default();
-            if self.lower_shared_call_arguments(arguments, &params, 64, &mut nodes_left, &mut effects).is_none() {
+            if self.lower_shared_call_arguments(arguments, &params, 64, &mut nodes_left).is_none() {
                 return Ok(None);
             }
             self.seek_scalar_offset(expression.range.end);
@@ -36,15 +35,13 @@ impl<'a> Parser<'a> {
         let ret = signature.ret;
         let params = signature.params[1..].to_vec();
         let mut nodes_left = 128;
-        let mut effects = SharedExpressionEffects::default();
-        let Some(rest) = self.lower_shared_call_arguments(arguments, &params, 64, &mut nodes_left, &mut effects) else {
+        let Some(rest) = self.lower_shared_call_arguments(arguments, &params, 64, &mut nodes_left) else {
             return Ok(None);
         };
         let (receiver_value, actual) = self.lower_scalar_body_expression(base, slots)?;
         if actual != receiver_ty {
             return Ok(None);
         }
-        self.commit_shared_effects(effects);
         let mut args = Vec::with_capacity(rest.len() + 1);
         args.push(Argument::Value(receiver_value));
         args.extend(rest);
@@ -132,10 +129,6 @@ impl<'a> Parser<'a> {
                 if value_ty != pointee {
                     return Ok(None);
                 }
-                if self.is_owned(value_ty)
-                    && let Expr::Variable(slot, ..) = &value {
-                        self.legacy_borrow.moved.insert(*slot);
-                    }
                 self.seek_scalar_offset(expression.range.end);
                 let (line, column) = self.position();
                 Ok(Some((Expr::PtrWrite(Box::new(pointer), Box::new(value), pointee, line, column), Type::Int(IntTy::I64))))
@@ -253,11 +246,6 @@ impl<'a> Parser<'a> {
                 ).with_code("E0301"));
             }
             self.check_value_argument_type(method_name, index, expected, actual, Some(&argument.range))?;
-            if self.is_owned(actual)
-                && let Expr::Variable(slot, ..) = &value
-            {
-                self.legacy_borrow.moved.insert(*slot);
-            }
             args.push(Argument::Value(value));
         }
         let ret = match method.returns {

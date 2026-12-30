@@ -212,7 +212,6 @@ impl<'a> Parser<'a> {
                         self.seek_scalar_offset(arguments[2].range.end);
                         return Err(self.fail("cannot insert a vector into itself"));
                     }
-                    self.legacy_borrow.moved.insert(*source);
                 }
             }
             self.seek_scalar_offset(call.range.end);
@@ -272,7 +271,6 @@ impl<'a> Parser<'a> {
                         self.seek_scalar_offset(value.range.end);
                         return Err(self.fail("cannot push a vector into itself"));
                     }
-                    self.legacy_borrow.moved.insert(*source);
                 }
             }
             self.seek_scalar_offset(call.range.end);

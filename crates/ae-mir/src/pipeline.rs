@@ -7,6 +7,23 @@ pub fn optimize_and_check(
     bodies: &mut Vec<Body>,
     diagnose: impl Fn(&Body, &[BorrowError]) -> String,
 ) -> Result<(), String> {
+    optimize_and_check_with(bodies, OptimizationScope::Program, diagnose)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OptimizationScope {
+    /// Preserve every source function for inspection.
+    Function,
+    /// Inline calls and prune functions unreachable from program entry points.
+    Program,
+}
+
+/// Preserve structured diagnostics through both ownership checks.
+pub fn optimize_and_check_with<E: From<String>>(
+    bodies: &mut Vec<Body>,
+    scope: OptimizationScope,
+    diagnose: impl Fn(&Body, &[BorrowError]) -> E,
+) -> Result<(), E> {
     for body in bodies.iter() {
         if let Err(errors) = crate::borrowck::check_body(body) {
             return Err(diagnose(body, &errors));
@@ -17,7 +34,7 @@ pub fn optimize_and_check(
         crate::opt::optimize_body(body);
     }
 
-    if bodies.len() > 1 {
+    if scope == OptimizationScope::Program && bodies.len() > 1 {
         let unique_names: BTreeSet<&str> = bodies.iter().map(|b| b.name.as_str()).collect();
         if unique_names.len() == bodies.len() {
             let order: Vec<String> = bodies.iter().map(|b| b.name.clone()).collect();
@@ -58,7 +75,7 @@ pub fn optimize_and_check(
             return Err(format!(
                 "MIR validation failed for `{}`: {formatted}",
                 body.name
-            ));
+            ).into());
         }
         if let Err(errors) = crate::borrowck::check_body(body) {
             return Err(diagnose(body, &errors));

@@ -184,3 +184,15 @@ fn lsp_feature_requests_dispatch_through_the_server_loop() {
         assert!(val.get("error").is_none(), "response {index} errored: {val:?}");
     }
 }
+#[test]
+fn moved_binding_preserves_mir_code_and_utf16_range_in_an_unsaved_buffer() {
+    let text = "fn main() {\r\n    let note = \"hi\"; let other = note; print(\"😀\"); print(note);\r\n}";
+    let line = text.lines().nth(1).unwrap();
+    let start = line[..line.rfind("note").unwrap()].encode_utf16().count() as u32;
+    let diagnostics = provider(text);
+    assert_eq!(diagnostics.len(), 1);
+    let diagnostic = &diagnostics[0];
+    assert_eq!(diagnostic.code.as_deref(), Some("E0102"));
+    assert_eq!(diagnostic.range.start, Position::new(1, start));
+    assert_eq!(diagnostic.range.end, Position::new(1, start + 4));
+}

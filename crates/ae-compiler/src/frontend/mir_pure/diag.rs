@@ -7,6 +7,17 @@ use ae_ty::TyKind;
 
 use crate::frontend::{Program, StructDef};
 
+/// An editor buffer has no filesystem path. Use its actual UTF-8 contents
+/// to recover byte offsets from the line and character column stored in MIR.
+pub(in crate::frontend) fn attach_source_range(diagnostic: &mut Diagnostic, source: &str) {
+    if let Some(label) = &mut diagnostic.primary
+        && label.span.file.is_none()
+        && label.span.range == (0..0)
+    {
+        fill_source_range(&mut label.span, message_width(&diagnostic.message), source);
+    }
+}
+
 pub(super) fn borrowck_diagnostic(program: &Program, body: &Body, error: &BorrowError) -> Diagnostic {
     let mut span = location_span(body, error);
     let message = match &error.kind {
@@ -14,7 +25,9 @@ pub(super) fn borrowck_diagnostic(program: &Program, body: &Body, error: &Borrow
             "cannot move a partially moved value; reassign it or move the remaining fields individually".to_owned()
         }
         BorrowErrorKind::UseOfMoved { place } | BorrowErrorKind::UseOfMaybeUninitialized { place } => {
-            if self_assignment_move(body, error, place) {
+            if let Some(name) = moved_capture_call(program, body, error, place) {
+                format!("cannot call '{name}' again because a value capture was already moved by the first call")
+            } else if self_assignment_move(body, error, place) {
                 format!(
                     "cannot assign to '{}' because it was moved in the same statement",
                     place_name(program, body, place)

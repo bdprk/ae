@@ -155,7 +155,6 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(value.range.end);
                     return Err(self.fail("cannot assign a vector into its own element"));
                 }
-                self.legacy_borrow.moved.insert(*source);
             }
             // An owned field cannot be moved out of its struct.
             if self.is_owned(value_ty)

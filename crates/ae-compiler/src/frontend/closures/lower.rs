@@ -1,5 +1,4 @@
 use crate::frontend::*;
-use crate::frontend::parser::moved_value_hint;
 use super::walk::{borrow_capture_form, collect_capture_uses};
 
 impl Parser<'_> {
@@ -7,7 +6,7 @@ impl Parser<'_> {
         let lit_offset = self.cursor.tokens[self.cursor.pos].offset;
         // Pass 1 binds every name of the enclosing scope so the body parses
         // once; the walk afterwards says which of them the body actually
-        // used, and the moved set says which of those it consumed.
+        // used and which it mutated.
         let mut outer: Vec<(String, usize, bool, Type)> = self.bindings.names.iter()
             .map(|(name, &(id, mutable, ty))| (name.clone(), id, mutable, ty))
             .collect();
@@ -32,14 +31,14 @@ impl Parser<'_> {
         self.tables.generics.next_fn_id += 1;
         let probe = self.parse_closure_body(id1, body_start, &borrow_probe);
         let (probe, value_mode) = match probe {
-            Ok((function, _moved, _)) => (function, false),
+            Ok((function, _)) => (function, false),
             Err(_) => {
                 let id1b = self.tables.generics.next_fn_id;
                 self.tables.generics.next_fn_id += 1;
                 let owned_probe: Vec<(String, Type)> = outer.iter()
                     .map(|(name, _, _, ty)| (name.clone(), *ty))
                     .collect();
-                let (function, _moved, _) = self.parse_closure_body(id1b, body_start, &owned_probe)?;
+                let (function, _) = self.parse_closure_body(id1b, body_start, &owned_probe)?;
                 (function, true)
             }
         };
@@ -94,7 +93,7 @@ impl Parser<'_> {
         // the emitted body reads borrows as borrows and values as owned slots.
         let id2 = self.tables.generics.next_fn_id;
         self.tables.generics.next_fn_id += 1;
-        let (function, _, end_pos) = self.parse_closure_body(id2, body_start, &bindings)?;
+        let (function, end_pos) = self.parse_closure_body(id2, body_start, &bindings)?;
         // The enclosing parser continues after the literal's closing brace.
         self.cursor.pos = end_pos;
         // Only the visible parameters are call-checkable; the leading capture
@@ -135,7 +134,7 @@ impl Parser<'_> {
 
     // Each pass binds its candidates as hidden parameters in capture order.
     // Use the outer declaration offsets to recover their resolved identities.
-    fn parse_closure_body(&mut self, id: usize, body_start: usize, captures: &[(String, Type)]) -> Result<(Function, std::collections::HashSet<usize>, usize), ae_span::Diagnostic> {
+    fn parse_closure_body(&mut self, id: usize, body_start: usize, captures: &[(String, Type)]) -> Result<(Function, usize), ae_span::Diagnostic> {
         let capture_starts: Vec<_> = captures.iter().map(|(name, _)| {
             self.bindings.names.get(name).and_then(|&(slot, _, _)| {
                 self.bindings.binding_ranges.get(&slot).map(|range| range.start)
@@ -175,17 +174,14 @@ impl Parser<'_> {
                 pending: Vec::new(),
             },
             sig: FnSignatureContext::default(),
-            legacy_borrow: LegacyBorrowState::default(),
         };
         let parsed = sub.closure_body(id, captures, &capture_starts);
         let end_pos = sub.cursor.pos;
-        let sub_moved = std::mem::take(&mut sub.legacy_borrow.moved);
         let mut nested = std::mem::take(&mut sub.tables.pending);
         drop(sub);
         let function = parsed?;
-        let moved = sub_moved;
         self.tables.pending.append(&mut nested);
-        Ok((function, moved, end_pos))
+        Ok((function, end_pos))
     }
 
     // `(a: i64, b: i64) -> R { body }` for one closure, starting after the
@@ -318,7 +314,6 @@ impl Parser<'_> {
     pub(in crate::frontend) fn closure_call_with(
         &mut self,
         name: &str,
-        call_offset: usize,
         arguments: &[ae_syntax::expression::Expression],
         slots: &HashMap<ae_hir::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
@@ -326,14 +321,14 @@ impl Parser<'_> {
             return Err(self.fail(&format!("internal: '{name}' is not a closure")));
         };
         let def = self.tables.generics.closures[cid].clone();
+        let (line, column) = self.position();
+        if !def.value_captures.is_empty() {
+            self.tables.ctx.closure_calls.insert(
+                (def.fn_id, line, column), (name.to_owned(), def.value_captures.len()),
+            );
+        }
         let mut args: Vec<Argument> = Vec::new();
         for (outer_id, ty) in &def.value_captures {
-            if self.legacy_borrow.moved.contains(outer_id) {
-                return Err(moved_value_hint(self.binding_label(self.error_at(call_offset, &format!("cannot call '{name}' again because a value capture was already moved by the first call")).with_code("E0102"), *outer_id)));
-            }
-            if self.is_owned(*ty) {
-                self.legacy_borrow.moved.insert(*outer_id);
-            }
             args.push(Argument::Value(Expr::Variable(*outer_id, *ty, 0, 0)));
         }
         for (outer_id, hidden) in &def.borrow_captures {
@@ -349,6 +344,6 @@ impl Parser<'_> {
         }
         let visible = self.lower_value_arguments(&format!("closure {name}"), arguments, &def.params, slots)?;
         args.extend(visible);
-        Ok((Expr::Call(def.fn_id, args, def.ret, 0, 0), def.ret))
+        Ok((Expr::Call(def.fn_id, args, def.ret, line, column), def.ret))
     }
 }

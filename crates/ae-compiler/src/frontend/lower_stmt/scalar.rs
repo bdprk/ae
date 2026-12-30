@@ -14,14 +14,12 @@ impl<'a> Parser<'a> {
                 else_body,
             } => self.lower_if_statement(condition, then_body, else_body, slots)?,
             StatementKind::While { condition, body } => {
-                self.lower_while_statement(statement, condition, body, slots)?
+                self.lower_while_statement(condition, body, slots)?
             }
             StatementKind::Defer(body) => {
                 self.seek_scalar_offset(statement.range.start);
                 self.cursor.pos += 1;
-                let moved = self.legacy_borrow.moved.clone();
                 let inner = self.lower_scalar_statements(body, slots)?;
-                self.legacy_borrow.moved = moved;
                 if escapes_cleanup(&inner, false) {
                     return Err(self.error_at(statement.range.start, "control flow cannot leave a defer block"));
                 }
@@ -112,17 +110,7 @@ impl<'a> Parser<'a> {
                 Statement::Assert(condition, line, column)
             }
             StatementKind::Return(value) => {
-                // A return path's moves only shape that statement's frees
-                // list; a later statement on another path must not see them.
-                let moved_before = self.legacy_borrow.moved.clone();
-                let result = self.lower_return_statement(statement, value, slots);
-                if result.is_ok() {
-                    let newly: Vec<usize> = self.legacy_borrow.moved.difference(&moved_before).copied().collect();
-                    for slot in newly {
-                        self.legacy_borrow.moved.remove(&slot);
-                    }
-                }
-                return result;
+                return self.lower_return_statement(statement, value, slots);
             }
             StatementKind::Expr { .. } if is_task_yield(statement) => {
                 let StatementKind::Expr { value, .. } = &statement.kind else {

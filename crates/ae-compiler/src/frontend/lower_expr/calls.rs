@@ -1,5 +1,4 @@
 use crate::frontend::*;
-use crate::frontend::parser::SharedExpressionEffects;
 use crate::frontend::route_marks::*;
 use super::literals::vector_element_read_type;
 
@@ -374,8 +373,8 @@ impl<'a> Parser<'a> {
         // captured slots at the call site (the leading arguments)
         // and parses the visible argument list.
         if matches!(self.bindings.names.get(name), Some(&(_, _, Type::Closure(_)))) {
-            self.seek_scalar_offset(callee.range.end);
-            let (value, ty) = self.closure_call_with(name, callee.range.start, arguments, slots)?;
+            self.seek_scalar_offset(callee.range.start);
+            let (value, ty) = self.closure_call_with(name, arguments, slots)?;
             self.seek_scalar_offset(expression.range.end);
             return Ok(Some((value, ty)));
         }
@@ -386,10 +385,6 @@ impl<'a> Parser<'a> {
             self.seek_scalar_offset(callee.range.start);
             let (line, column) = self.position();
             let (mut args, ret) = self.lower_fn_sig_call_args(name, env.sig, expression, arguments, slots)?;
-            let consume_once = env.kind == CallableKind::FnOnce || self.sig.fn_once_slots.contains(&slot);
-            if consume_once {
-                self.legacy_borrow.moved.insert(slot);
-            }
             let env_arg = match env.kind {
                 CallableKind::Fn => Argument::Borrow(slot, matches!(ty, Type::Struct(_))),
                 CallableKind::FnMut => {
@@ -409,9 +404,6 @@ impl<'a> Parser<'a> {
         // A call through a function-typed value: the binding's
         // slot names the pointer the caller passed (ADR-0189).
         if let Some(&(slot, _, Type::Fn(sig))) = self.bindings.names.get(name) {
-            if self.sig.fn_once_slots.contains(&slot) {
-                self.legacy_borrow.moved.insert(slot);
-            }
             let (params, ret) = self.tables.ctx.fn_sig(sig);
             // Borrow arguments forwarded through a function value:
             // shared lowering classifies arguments and preserves
@@ -421,9 +413,7 @@ impl<'a> Parser<'a> {
                 && arguments.iter().any(|argument| matches!(argument.kind, ExpressionKind::BorrowArgument { .. }))
             {
                 let mut nodes_left = 128;
-                let mut effects = SharedExpressionEffects::default();
-                if let Some(args) = self.lower_shared_call_arguments(arguments, &params, 64, &mut nodes_left, &mut effects) {
-                    self.commit_shared_effects(effects);
+                if let Some(args) = self.lower_shared_call_arguments(arguments, &params, 64, &mut nodes_left) {
                     self.seek_scalar_offset(expression.range.end);
                     return Ok(Some((Expr::FnCall(slot, args, ret, sig), ret)));
                 }

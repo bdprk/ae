@@ -14051,3 +14051,24 @@ fn main() {
     );
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn all_compilation_paths_reject_deferred_type_errors_before_codegen() {
+    let dir = unique_temp_dir("deferred_len");
+    let path = dir.join("main.ae");
+    for (source, expected) in [
+        (r#"fn main() { let a = Option[string]::Some("x"); print(len(a)); }"#,
+         "len expects a string, vec, map, array, or slice variable"),
+        (r#"fn main() { let a = Option[string]::Some("x"); let b = a; print(len(a)); }"#,
+         "cannot use 'a' because it was moved"),
+    ] {
+        fs::write(&path, source).unwrap();
+        for command in ["check", "emit-mir", "emit-c", "run"] {
+            let output = Command::new(env!("CARGO_BIN_EXE_ae"))
+                .arg(command).arg(&path).output().unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success() && stderr.contains(expected), "{command}: {stderr}");
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

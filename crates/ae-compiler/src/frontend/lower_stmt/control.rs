@@ -149,12 +149,6 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        if let Expr::Variable(slot, ty, ..) = &lowered
-            && self.is_owned(*ty)
-        {
-            self.seek_scalar_offset(value.range.end);
-            self.legacy_borrow.moved.insert(*slot);
-        }
         self.seek_scalar_offset(statement.range.end);
         self.check_return_type(ty, Some(&value.range))?;
         let returned = match field_move {
@@ -179,9 +173,7 @@ impl<'a> Parser<'a> {
     ) -> Result<Statement, ae_span::Diagnostic> {
         use ae_syntax::statement::ElseBranch;
         let value = self.lower_scalar_condition(condition, slots)?;
-        let before = self.legacy_borrow.moved.clone();
         let yes = self.lower_scalar_statements(then_body, slots)?;
-        let after_yes = std::mem::replace(&mut self.legacy_borrow.moved, before);
         let no = if let Some(branch) = else_body {
             self.cursor.pos += 1;
             match branch {
@@ -191,13 +183,11 @@ impl<'a> Parser<'a> {
         } else {
             Vec::new()
         };
-        self.legacy_borrow.moved.extend(after_yes);
         Ok(Statement::If(value, yes, no))
     }
 
     pub(super) fn lower_while_statement(
         &mut self,
-        statement: &ae_syntax::statement::Statement,
         condition: &ae_syntax::expression::Expression,
         body: &[ae_syntax::statement::Statement],
         slots: &mut HashMap<ae_hir::DefId, (usize, Type)>,
@@ -206,10 +196,7 @@ impl<'a> Parser<'a> {
         if self.guards.loop_depth >= 64 {
             return Err(self.fail("loop nesting limit exceeded (64)"));
         }
-        let base = self.bindings.scopes.len();
-        let moved_before = self.legacy_borrow.moved.clone();
         let loop_body = self.lower_scalar_loop_body(body, slots, None)?;
-        self.close_loop_moves(base, moved_before, statement.range.start)?;
         Ok(Statement::While(condition, loop_body))
     }
 

@@ -1,5 +1,5 @@
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -68,8 +68,6 @@ pub(super) struct FnSignatureContext {
     pub(super) impl_self: Option<Type>,
     pub(super) inherent_impl: bool,
     pub(super) impl_fn_id: Option<usize>,
-    pub(super) fn_once_type_params: HashSet<String>,
-    pub(super) fn_once_slots: HashSet<usize>,
 }
 
 impl Default for FnSignatureContext {
@@ -84,14 +82,6 @@ impl Default for FnSignatureContext {
             impl_self: None,
             inherent_impl: false,
             impl_fn_id: None,
-            fn_once_type_params: HashSet::new(),
-            fn_once_slots: HashSet::new(),
         }
     }
-}
-
-/// Legacy frontend move tracking state (isolated for retirement under Constitution §4).
-#[derive(Default)]
-pub(super) struct LegacyBorrowState {
-    pub(super) moved: HashSet<usize>,
 }

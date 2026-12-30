@@ -76,7 +76,7 @@ pub(in crate::frontend) use typed_tree::*;
 
 mod parser_state;
 use parser_state::{
-    BindingScope, ControlFlowGuards, FnSignatureContext, LegacyBorrowState, LoweringTables,
+    BindingScope, ControlFlowGuards, FnSignatureContext, LoweringTables,
     TokenCursor,
 };
 
@@ -86,7 +86,6 @@ struct Parser<'a> {
     guards: ControlFlowGuards,
     tables: LoweringTables<'a>,
     sig: FnSignatureContext,
-    legacy_borrow: LegacyBorrowState,
 }
 impl Parser<'_> {
     pub(super) fn is_owned(&self, ty: Type) -> bool {

@@ -39,6 +39,9 @@ pub struct CompileContext {
     spawned_threads: Vec<closures::SpawnedThread>,
     closure_borrow_captures: Vec<Vec<(usize, Type)>>,
     closure_lits: Vec<(usize, usize)>,
+    /// Direct closure calls keyed by callee ID and source position. Only
+    /// leading value captures are implicit moves of the enclosing locals.
+    pub(super) closure_calls: HashMap<(usize, usize, usize), (String, usize)>,
     fn_names: HashMap<usize, String>,
     deferred_stmt_errors: Vec<ae_span::Diagnostic>,
     trait_names: Vec<String>,
@@ -75,6 +78,7 @@ impl CompileContext {
             spawned_threads: Vec::new(),
             closure_borrow_captures: Vec::new(),
             closure_lits: Vec::new(),
+            closure_calls: HashMap::new(),
             fn_names: HashMap::new(),
             deferred_stmt_errors: Vec::new(),
             trait_names: Vec::new(),

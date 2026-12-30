@@ -35,8 +35,6 @@ impl<'a> Parser<'a> {
         slots.insert(def, (slot, Type::Int(IntTy::I64)));
         self.remember_slot_name(slot, binding);
         self.bindings.names.insert(binding.clone(), (slot, false, Type::Int(IntTy::I64)));
-        let base = self.bindings.scopes.len();
-        let moved_before = self.legacy_borrow.moved.clone();
         let body = self.lower_scalar_loop_body(body, slots, Some(label));
         slots.remove(&def);
         self.bindings.names.remove(binding);
@@ -44,7 +42,6 @@ impl<'a> Parser<'a> {
         // The body runs again: a value moved out of an outer variable must be
         // re-initialized before the body ends (the typed route's ADR-20 rule,
         // the same close the while loop applies).
-        self.close_loop_moves(base, moved_before, statement.range.start)?;
         statements.push(Statement::Declare(slot, start));
         statements.push(Statement::Declare(end_slot, end));
         statements.push(Statement::For(slot, end_slot, body, label, line, column));
@@ -79,15 +76,15 @@ impl<'a> Parser<'a> {
             result
         };
         if ty == Type::Tokens {
-            self.lower_token_loop(binding, iterable_value, statement.range.start, result, lower_body)
+            self.lower_token_loop(binding, iterable_value, result, lower_body)
         } else if matches!(ty, Type::Struct(_) | Type::StructMut(_))
             && self.trait_impl_method("Iterator", ty, "next").is_some()
         {
-            self.lower_iterator_value_loop(binding, iterable_value, ty, statement.range.start, result, lower_body)
+            self.lower_iterator_value_loop(binding, iterable_value, ty, result, lower_body)
         } else if matches!(ty, Type::Struct(_)) && self.resolve_inherent_method("next_value", ty).is_some() {
-            self.lower_range_value_loop(binding, iterable_value, ty, statement.range.start, result, lower_body)
+            self.lower_range_value_loop(binding, iterable_value, ty, result, lower_body)
         } else {
-            self.lower_vector_loop(binding, iterable_value, ty, statement.range.start, result, lower_body)
+            self.lower_vector_loop(binding, iterable_value, ty, result, lower_body)
         }
     }
 
@@ -103,7 +100,6 @@ impl<'a> Parser<'a> {
         var_name: &str,
         iterable: Expr,
         range_ty: Type,
-        loop_offset: usize,
         result: &mut Vec<Statement>,
         lower_body: impl FnOnce(&mut Self, usize, Type) -> Result<Vec<Statement>, ae_span::Diagnostic>,
     ) -> Result<(), ae_span::Diagnostic> {
@@ -115,7 +111,7 @@ impl<'a> Parser<'a> {
         if signature.params.len() != 1 {
             return Err(self.fail("'Iterator::next' must take no arguments"));
         }
-        self.lower_next_value_loop(var_name, iterable, range_ty, loop_offset, result, lower_body, signature, "Iterator::next")
+        self.lower_next_value_loop(var_name, iterable, range_ty, result, lower_body, signature, "Iterator::next")
     }
 
     /// `for x in range` over `Range`: the inherent `next_value(&mut range)`
@@ -127,7 +123,6 @@ impl<'a> Parser<'a> {
         var_name: &str,
         iterable: Expr,
         range_ty: Type,
-        loop_offset: usize,
         result: &mut Vec<Statement>,
         lower_body: impl FnOnce(&mut Self, usize, Type) -> Result<Vec<Statement>, ae_span::Diagnostic>,
     ) -> Result<(), ae_span::Diagnostic> {
@@ -139,7 +134,7 @@ impl<'a> Parser<'a> {
         if signature.params.len() != 1 {
             return Err(self.fail("'next_value' must take no arguments"));
         }
-        self.lower_next_value_loop(var_name, iterable, range_ty, loop_offset, result, lower_body, signature, "next_value")
+        self.lower_next_value_loop(var_name, iterable, range_ty, result, lower_body, signature, "next_value")
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -148,7 +143,6 @@ impl<'a> Parser<'a> {
         var_name: &str,
         iterable: Expr,
         range_ty: Type,
-        loop_offset: usize,
         result: &mut Vec<Statement>,
         lower_body: impl FnOnce(&mut Self, usize, Type) -> Result<Vec<Statement>, ae_span::Diagnostic>,
         signature: Signature,
@@ -182,20 +176,13 @@ impl<'a> Parser<'a> {
             None => {
                 let slot = self.bindings.next_var;
                 self.bindings.next_var += 1;
-                let moved_source = match &iterable {
-                    Expr::Variable(id, ty, ..) if self.is_owned(*ty) => Some(*id),
-                    _ => None,
-                };
                 result.push(Statement::Declare(slot, iterable));
-                if let Some(id) = moved_source { self.legacy_borrow.moved.insert(id); }
                 slot
             }
         };
         let item_slot = self.bindings.next_var; self.bindings.next_var += 1;
         let var = self.bindings.next_var; self.bindings.next_var += 1;
         self.guards.loop_depth += 1;
-        let base = self.bindings.scopes.len();
-        let moved_before = self.legacy_borrow.moved.clone();
         self.bindings.scopes.push(vec![(item_slot, option_ty), (var, item_ty)]);
         self.guards.loop_scopes.push(self.bindings.scopes.len());
         self.guards.loop_labels.push(None);
@@ -208,7 +195,6 @@ impl<'a> Parser<'a> {
         self.guards.loop_depth -= 1;
         self.bindings.names.remove(var_name);
         let body = body?;
-        self.close_loop_moves(base, moved_before, loop_offset)?;
         let call = Expr::Call(signature.id, vec![Argument::Borrow(range_slot, matches!(range_ty, Type::Struct(_)))], option_ty, 0, 0);
         let arms = vec![
             MatchArm {
@@ -235,7 +221,7 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn lower_token_loop(
-        &mut self, var_name: &str, first: Expr, loop_offset: usize,
+        &mut self, var_name: &str, first: Expr,
         result: &mut Vec<Statement>,
         lower_body: impl FnOnce(&mut Self, usize, Type) -> Result<Vec<Statement>, ae_span::Diagnostic>,
     ) -> Result<(), ae_span::Diagnostic> {
@@ -252,8 +238,6 @@ impl<'a> Parser<'a> {
         let var = self.bindings.next_var; self.bindings.next_var += 1;
         let label = self.guards.next_label; self.guards.next_label += 1;
         self.guards.loop_depth += 1;
-        let base = self.bindings.scopes.len();
-        let moved_before = self.legacy_borrow.moved.clone();
         self.bindings.scopes.push(vec![(var, Type::StrView)]);
         self.guards.loop_scopes.push(self.bindings.scopes.len());
         self.guards.loop_labels.push(Some(label));
@@ -266,7 +250,6 @@ impl<'a> Parser<'a> {
         self.guards.loop_depth -= 1;
         self.bindings.names.remove(var_name);
         let body = body?;
-        self.close_loop_moves(base, moved_before, loop_offset)?;
         let guard = self.bindings.next_var;
         self.bindings.next_var += 1;
         result.push(Statement::LoopBorrow(
@@ -281,7 +264,7 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn lower_vector_loop(
-        &mut self, var_name: &str, first: Expr, first_ty: Type, loop_offset: usize,
+        &mut self, var_name: &str, first: Expr, first_ty: Type,
         result: &mut Vec<Statement>,
         lower_body: impl FnOnce(&mut Self, usize, Type) -> Result<Vec<Statement>, ae_span::Diagnostic>,
     ) -> Result<(), ae_span::Diagnostic> {
@@ -346,8 +329,6 @@ impl<'a> Parser<'a> {
         let var = self.bindings.next_var; self.bindings.next_var += 1;
         let label = self.guards.next_label; self.guards.next_label += 1;
         self.guards.loop_depth += 1;
-        let base = self.bindings.scopes.len();
-        let moved_before = self.legacy_borrow.moved.clone();
         self.bindings.scopes.push(vec![(var, elem_ty), (counter, Type::Int(IntTy::I64)), (end_var, Type::Int(IntTy::I64))]);
         self.guards.loop_scopes.push(self.bindings.scopes.len());
         self.guards.loop_labels.push(Some(label));
@@ -360,7 +341,6 @@ impl<'a> Parser<'a> {
         self.guards.loop_depth -= 1;
         self.bindings.names.remove(var_name);
         let mut body = body?;
-        self.close_loop_moves(base, moved_before, loop_offset)?;
         // Per-iteration element binding, then the user's body.
         let element = match elem_ty {
             // A field-receiver element (`self.parts[i]`): the VecIndexOf
@@ -468,17 +448,6 @@ impl<'a> Parser<'a> {
             return Err(self.fail("condition must be a boolean expression").with_code("E0205"));
         }
         Ok(value)
-    }
-
-    // A loop body runs again, so a value moved out of a variable declared
-    // outside the loop must be re-initialized before the body ends; otherwise
-    // the next iteration would read a moved-from handle. Without a fixed point
-    // over the body (ADR-20) the move is rejected instead of guessed at.
-    pub(super) fn close_loop_moves(&mut self, _base: usize, before: std::collections::HashSet<usize>, _offset: usize) -> Result<(), ae_span::Diagnostic> {
-        // Loop-carried moves are rejected by `ae-mir::borrowck` on the second
-        // iteration; restore the pre-loop move set so later statements lower.
-        self.legacy_borrow.moved = before;
-        Ok(())
     }
 
     // break/continue leave the loop body: only owned values declared inside it die.

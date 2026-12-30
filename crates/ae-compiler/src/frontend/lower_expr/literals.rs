@@ -1,5 +1,4 @@
 use crate::frontend::*;
-use crate::frontend::parser::SharedExpressionEffects;
 use crate::frontend::route_marks::*;
 
 impl<'a> Parser<'a> {
@@ -74,11 +73,6 @@ impl<'a> Parser<'a> {
                                 if let Some((val, actual)) = entry {
                                     let expected = self.tables.structs[sid].fields[pos].1;
                                     self.check_field_value_type(&self.tables.structs[sid].fields[pos].0.clone(), expected, actual, None)?;
-                                    if self.is_owned(actual)
-                                        && let Expr::Variable(slot, ..) = &val
-                                    {
-                                        self.legacy_borrow.moved.insert(*slot);
-                                    }
                                     values[pos] = Some(val);
                                 }
                             }
@@ -149,14 +143,6 @@ impl<'a> Parser<'a> {
             };
             let (value, actual) = self.coerce_to_fn(value, actual, expected, &format!("field '{}'", field.name))?;
             self.check_field_value_type(&field.name, expected, actual, Some(&field.value.range))?;
-            // An owned field value moves into the struct: the literal
-            // owns it, so the source slot's Frees is trimmed (the same
-            // rule the typed struct literal applies).
-            if self.is_owned(actual)
-                && let Expr::Variable(slot, ..) = &value {
-                    self.seek_scalar_offset(field.value.range.end);
-                    self.legacy_borrow.moved.insert(*slot);
-                }
             values[slot] = Some(value);
         }
         self.finish_struct_literal(sid, target.range.start, values)?
@@ -171,11 +157,9 @@ impl<'a> Parser<'a> {
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
         // The shared variant lowering already answers generic instances
-        // (`Option[i64]::Some`) and tracks argument effects; reuse it first.
+        // (`Option[i64]::Some`); reuse it first.
         let mut nodes_left = 128;
-        let mut effects = SharedExpressionEffects::default();
-        if let Some((value, ty)) = self.lower_shared_variant(expression, arguments, 64, &mut nodes_left, &mut effects) {
-            self.commit_shared_effects(effects);
+        if let Some((value, ty)) = self.lower_shared_variant(expression, arguments, 64, &mut nodes_left) {
             self.seek_scalar_offset(expression.range.end);
             return Ok(Some((value, ty)));
         }
@@ -283,12 +267,6 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(argument.range.end);
                 return Err(self.fail("cannot move a field out of a struct; use it where a borrow works").with_code("E0106"));
             }
-            // An owned payload value moves into the variant, exactly like an
-            // owned struct field: the source slot's Frees is trimmed.
-            if self.is_owned(actual)
-                && let Expr::Variable(slot, ..) = &value {
-                    self.legacy_borrow.moved.insert(*slot);
-                }
             values.push(value);
         }
         self.seek_scalar_offset(expression.range.end);

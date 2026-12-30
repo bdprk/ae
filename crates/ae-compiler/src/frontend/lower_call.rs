@@ -59,7 +59,6 @@ impl<'a> Parser<'a> {
                     if !matches!(ty, Type::Int(IntTy::I64) | Type::Bool | Type::Float(FloatTy::F64) | Type::String | Type::Vector(_) | Type::MapOf(_) | Type::Struct(_) | Type::Enum(..) | Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan | Type::Exec | Type::Pool) {
                         return Err(self.fail("task_spawn moves its captures into the task; this capture's storage cannot cross").with_code("E0501"));
                     }
-                    if self.is_owned(*ty) { self.legacy_borrow.moved.insert(*outer_id); }
                     capture_slots.push(Expr::Variable(*outer_id, *ty, 0, 0));
                 }
                 self.tables.ctx.record_spawned(crate::frontend::closures::SpawnedThread::Closure {
@@ -336,9 +335,6 @@ impl<'a> Parser<'a> {
             if !mutable {
                 return Err(self.fail(&format!("'{method_name}' borrows its receiver mutably, but the variable was declared without 'var'")));
             }
-        } else if !wants_ref {
-            // A by-value receiver moves: the typed postfix path's rules.
-            self.legacy_borrow.moved.insert(slot);
         }
         let mut args = if wants_mut || wants_ref {
             vec![Argument::Borrow(slot, matches!(base_ty, Type::Struct(_)))]
@@ -437,7 +433,7 @@ impl<'a> Parser<'a> {
         // A direct call or a variant construction the shared route already
         // lowers needs no typed token parse; anything else keeps the fallback.
         let shared = self.shared_propagation_operand(operand);
-        let (value, ty) = match self.lower_shared_value(Some(Kind::Question), true) {
+        let (value, ty) = match self.lower_shared_value(Some(Kind::Question)) {
             Some(value) => value,
             None if shared => {
                 self.seek_scalar_offset(operand.range.start);

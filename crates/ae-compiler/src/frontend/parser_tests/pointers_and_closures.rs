@@ -85,17 +85,15 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         let variant = source.find("CachedBox[string]::Item").unwrap();
         parser.seek_scalar_offset(variant);
         let start = parser.cursor.pos;
-        assert!(parser.lower_shared_value(Some(Kind::Semi), true).is_none());
+        assert!(parser.lower_shared_value(Some(Kind::Semi)).is_none());
         assert_eq!(parser.cursor.pos, start);
-        assert!(!parser.legacy_borrow.moved.contains(&82));
         let eid = parser.instantiate_enum(0, vec![Type::String], variant).unwrap();
         parser.seek_scalar_offset(variant);
         assert!(matches!(
-            parser.lower_shared_value(Some(Kind::Semi), true),
+            parser.lower_shared_value(Some(Kind::Semi)),
             Some((Expr::EnumLit(_, actual, 0, payload), Type::Enum(_, ty)))
                 if actual == eid && ty == eid && matches!(payload.as_slice(), [Expr::Variable(82, Type::String, ..)])
         ));
-        assert!(parser.legacy_borrow.moved.remove(&82));
         parser.bindings.names.remove("specialized_text");
         parser.bindings.binding_ranges.remove(&82);
         parser.tables.generics.struct_names.insert("CachedRecord".into(), 0);
@@ -110,18 +108,16 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         let constructor = source.find("CachedRecord[string] { count").unwrap();
         parser.seek_scalar_offset(constructor);
         let start = parser.cursor.pos;
-        assert!(parser.lower_shared_value(Some(Kind::Semi), true).is_none());
+        assert!(parser.lower_shared_value(Some(Kind::Semi)).is_none());
         assert_eq!(parser.cursor.pos, start);
-        assert!(!parser.legacy_borrow.moved.contains(&83));
         let sid = parser.instantiate_struct(0, vec![Type::String], constructor).unwrap();
         parser.seek_scalar_offset(constructor);
         assert!(matches!(
-            parser.lower_shared_value(Some(Kind::Semi), true),
+            parser.lower_shared_value(Some(Kind::Semi)),
             Some((Expr::StructLit(actual, fields), Type::Struct(ty)))
                 if actual == sid && ty == sid
                     && matches!(fields.as_slice(), [Expr::Variable(83, Type::String, ..), Expr::Number(2)])
         ));
-        assert!(parser.legacy_borrow.moved.remove(&83));
         parser.bindings.names.remove("record_text");
         parser.bindings.binding_ranges.remove(&83);
         let definition = source.find("(generic_value: T)").unwrap();
@@ -139,18 +135,16 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         let call = source.find("generic_scalar[string](call_text)").unwrap();
         parser.seek_scalar_offset(call);
         let start = parser.cursor.pos;
-        assert!(parser.lower_shared_value(Some(Kind::Semi), true).is_none());
+        assert!(parser.lower_shared_value(Some(Kind::Semi)).is_none());
         assert_eq!(parser.cursor.pos, start);
-        assert!(!parser.legacy_borrow.moved.contains(&84));
         let (id, params, _) = parser.instantiate_fn(0, vec![Type::String], call).unwrap();
         let _ = &params;
         parser.seek_scalar_offset(call);
         assert!(matches!(
-            parser.lower_shared_value(Some(Kind::Semi), true),
+            parser.lower_shared_value(Some(Kind::Semi)),
             Some((Expr::Call(actual, arguments, Type::String, _, _), Type::String))
                 if actual == id && matches!(arguments.as_slice(), [Argument::Value(Expr::Variable(84, Type::String, ..))])
         ));
-        assert!(parser.legacy_borrow.moved.remove(&84));
         parser.bindings.names.remove("call_text");
         parser.bindings.binding_ranges.remove(&84);
         let mut imported = parser.tables.generics.fn_defs[0].clone();
@@ -163,13 +157,13 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         let (id, _, _) = parser.instantiate_fn(1, vec![Type::Int(IntTy::I64)], offset).unwrap();
         parser.seek_scalar_offset(offset);
         assert!(matches!(
-            parser.lower_shared_value(Some(Kind::Semi), false),
+            parser.lower_shared_value(Some(Kind::Semi)),
             Some((Expr::Call(actual, _, Type::Int(IntTy::I64), _, _), Type::Int(IntTy::I64))) if actual == id
         ));
         parser.tables.generics.fn_defs[1].public = false;
         parser.seek_scalar_offset(offset);
         let start = parser.cursor.pos;
-        assert!(parser.lower_shared_value(Some(Kind::Semi), false).is_none());
+        assert!(parser.lower_shared_value(Some(Kind::Semi)).is_none());
         assert_eq!(parser.cursor.pos, start);
         let capture_start = source.find("captured_scalar:").unwrap();
         parser.bindings.names.insert("captured_scalar".into(), (80, true, Type::Int(IntTy::I64)));
@@ -328,11 +322,6 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
             assert!(matches!(branch.as_slice(), [Statement::Return(Expr::Variable(80, ty, ..), owned)]
                 if *ty == owned_receiver && owned == &[(80, owned_receiver)]));
         }
-        // The return's frees list records the transfer and the drops pass
-        // rewrites it from its own dataflow. The moved flag is restored, so a
-        // statement on a path after the early return still sees the receiver
-        // live.
-        assert!(!parser.legacy_borrow.moved.contains(&80));
         parser.bindings.scopes.pop();
         parser.bindings.names.remove("route");
         parser.bindings.binding_ranges.remove(&81);
@@ -347,17 +336,13 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         let body = parser.lower_resolved_scalar_body().expect("resolved receiver argument").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Return(Expr::Call(13, args, Type::Int(IntTy::I64), _, _), _)]
             if matches!(args.as_slice(), [Argument::Value(Expr::Variable(80, ty, ..))] if *ty == owned_receiver)));
-        // The argument move belongs to the return path: the dispatcher
-        // restores it once the statement is built.
-        assert!(!parser.legacy_borrow.moved.contains(&80));
         let twice_binding = source.find("send_twice(self)").unwrap() + "send_twice(".len();
         let next_slot = parser.bindings.next_var;
         parser.bindings.binding_ranges.insert(80, twice_binding..twice_binding + "self".len());
         parser.seek_scalar_offset(source.find("{ let sent = take_box(self)").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved moved receiver").expect("use after move lowers so borrowck can reject it");
-        assert!(!body.is_empty());
-        assert!(parser.legacy_borrow.moved.contains(&80));
-        parser.legacy_borrow.moved.remove(&80);
+        assert!(matches!(body.first(), Some(Statement::Declare(_, Expr::Call(13, args, ..)))
+            if matches!(args.as_slice(), [Argument::Value(Expr::Variable(80, ..))])));
         parser.bindings.names.remove("sent");
         parser.bindings.binding_ranges.remove(&next_slot);
         parser.bindings.next_var = next_slot;

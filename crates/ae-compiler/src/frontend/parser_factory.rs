@@ -24,6 +24,5 @@ pub(super) fn make_parser<'a>(file: &str, source: &'a str, tokens: Rc<Vec<Token>
             pending: Vec::new(),
         },
         sig: FnSignatureContext::default(),
-        legacy_borrow: LegacyBorrowState::default(),
     }
 }

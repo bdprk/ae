@@ -11,7 +11,7 @@ pub mod ir;
 mod lower;
 mod pipeline;
 pub use lower::lower_thir;
-pub use pipeline::optimize_and_check;
+pub use pipeline::{OptimizationScope, optimize_and_check, optimize_and_check_with};
 pub mod opt;
 pub mod validate;
 

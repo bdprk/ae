@@ -48,6 +48,15 @@ pub(super) fn expr_reads(expr: &Expr) -> Vec<usize> {
 
 struct Recorded(MoveEffects);
 
+/// An explicit assignment may read its target but must not transfer its
+/// ownership into the RHS. Reuse the drop walk on this expression alone:
+/// moves in earlier statements do not prevent reinitialization.
+pub(super) fn consumes_target(rhs: &Expr, target: usize) -> bool {
+    let mut recorder = Recorded(MoveEffects::default());
+    expr::walk_moving_expr(rhs, &mut recorder);
+    recorder.0.moved.contains(&target)
+}
+
 impl MoveTracker for Recorded {
     fn read(&mut self, _id: usize) -> Option<usize> { None }
     fn consume(&mut self, id: usize) -> Option<usize> {

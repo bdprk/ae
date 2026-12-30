@@ -128,12 +128,12 @@ All compiler, package, and query state flows through explicit values.
      `enum_names`, `generics`, `ctx`, `id_order`, `pending` (program item
      tables and diagnostics context).
    - `FnSignatureContext`: `in_main`, `return_type`, `subst`, `trait_bounds`,
-     `receiver`, `impl_self`, `inherent_impl`, `impl_fn_id`,
-     `fn_once_type_params`, `fn_once_slots` (active function/impl signature
-     state).
-   - `LegacyBorrowState`: `moved`
-     (isolated for removal under §4). Call arguments, views, captures and
-     container loans are represented in MIR. The parser keeps no loan lists.
+     `receiver`, `impl_self`, `inherent_impl`, `impl_fn_id` (active function/impl signature state).
+
+   The parser keeps no per-function loan or move sets. MIR tracks ownership
+   across statements and control flow. Explicit assignments check whether
+   their RHS consumes the destination using the drop elaborator's expression
+   walk before compound assignment expansion.
 
 ---
 

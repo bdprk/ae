@@ -1,6 +1,5 @@
 //! Lowering module: shared (P1.4 parser split).
 use super::*;
-use super::parser::SharedExpressionEffects;
 
 impl<'a> Parser<'a> {
     pub(super) fn lower_resolved_local(&mut self, name: &str, offset: usize) -> Option<(Expr, Type)> {
@@ -9,7 +8,7 @@ impl<'a> Parser<'a> {
         // non-empty; that is not a reason to refuse the shared rules. The
         // binding-range identity check below is what proves the offset and
         // the slot name the same local, so the substitution is irrelevant.
-        if self.legacy_borrow.moved.contains(&id) || self.bindings.shadow_ok {
+        if self.bindings.shadow_ok {
             return None;
         }
         let definition = self.resolved_expressions().local_bindings.get(&offset)?;
@@ -27,7 +26,6 @@ impl<'a> Parser<'a> {
         expected: Type,
         remaining: usize,
         nodes_left: &mut usize,
-        effects: &mut SharedExpressionEffects,
     ) -> Option<(Expr, Type)> {
         use ae_syntax::expression::ExpressionKind;
 
@@ -35,20 +33,12 @@ impl<'a> Parser<'a> {
             && let ExpressionKind::Atom(Kind::Ident(name)) = &argument.kind {
                 remaining.checked_sub(1)?;
                 *nodes_left = nodes_left.checked_sub(1)?;
-                let (value, ty) = self.lower_resolved_local(name, argument.range.start)?;
-                let Expr::Variable(slot, ..) = value else { unreachable!("resolved local") };
-                if effects.moves.contains(&slot) {
-                    return None;
-                }
-                if expected == ty && self.is_owned(ty) {
-                    effects.moves.push(slot);
-                }
-                return Some((value, ty));
+                return self.lower_resolved_local(name, argument.range.start);
             }
         if expected == Type::StrView {
-            self.lower_shared_read(argument, remaining, nodes_left, effects)
+            self.lower_shared_read(argument, remaining, nodes_left)
         } else {
-            self.lower_shared_expression(argument, remaining, nodes_left, effects)
+            self.lower_shared_expression(argument, remaining, nodes_left)
         }
     }
 
@@ -57,7 +47,6 @@ impl<'a> Parser<'a> {
         expression: &ae_syntax::expression::Expression,
         remaining: usize,
         nodes_left: &mut usize,
-        effects: &mut SharedExpressionEffects,
     ) -> Option<(Expr, Type)> {
         use ae_syntax::expression::ExpressionKind;
 
@@ -68,17 +57,12 @@ impl<'a> Parser<'a> {
         let (value, ty) = match &base.kind {
             ExpressionKind::Atom(Kind::Ident(binding)) => {
                 *nodes_left = nodes_left.checked_sub(1)?;
-                let (value, ty) = self.lower_resolved_local(binding, base.range.start)?;
-                let Expr::Variable(slot, ..) = value else { unreachable!("resolved local") };
-                if effects.moves.contains(&slot) {
-                    return None;
-                }
-                (value, ty)
+                self.lower_resolved_local(binding, base.range.start)?
             }
-            ExpressionKind::Field { .. } => self.lower_shared_field(base, remaining, nodes_left, effects)?,
+            ExpressionKind::Field { .. } => self.lower_shared_field(base, remaining, nodes_left)?,
             // The typed parser requires parentheses around a literal receiver.
             ExpressionKind::Struct { .. } => return None,
-            _ => self.lower_shared_expression(base, remaining, nodes_left, effects)?,
+            _ => self.lower_shared_expression(base, remaining, nodes_left)?,
         };
         let sid = match ty {
             Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) => sid,
@@ -93,16 +77,15 @@ impl<'a> Parser<'a> {
         expression: &ae_syntax::expression::Expression,
         remaining: usize,
         nodes_left: &mut usize,
-        effects: &mut SharedExpressionEffects,
     ) -> Option<(Expr, Type)> {
         use ae_syntax::expression::ExpressionKind;
 
         if matches!(expression.kind, ExpressionKind::Field { .. }) {
-            let (value, ty) = self.lower_shared_field(expression, remaining, nodes_left, effects)?;
+            let (value, ty) = self.lower_shared_field(expression, remaining, nodes_left)?;
             return matches!(ty, Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char | Type::String | Type::StrView)
                 .then_some((value, ty));
         }
-        self.lower_shared_expression(expression, remaining, nodes_left, effects)
+        self.lower_shared_expression(expression, remaining, nodes_left)
     }
 
     pub(super) fn lower_shared_variant(
@@ -111,7 +94,6 @@ impl<'a> Parser<'a> {
         arguments: &[ae_syntax::expression::Expression],
         remaining: usize,
         nodes_left: &mut usize,
-        effects: &mut SharedExpressionEffects,
     ) -> Option<(Expr, Type)> {
         use ae_syntax::expression::ExpressionKind;
 
@@ -135,7 +117,7 @@ impl<'a> Parser<'a> {
         self.require_public("enum", def.name, &def.file, def.public).ok()?;
         let (variant_id, payload) = def.variant_payload(variant)?;
         let (enum_name, payload) = (def.name, payload.to_vec());
-        let values = self.lower_shared_enum_payload(arguments, &payload, remaining, nodes_left, effects)?;
+        let values = self.lower_shared_enum_payload(arguments, &payload, remaining, nodes_left)?;
         Some((Expr::EnumLit(enum_name, eid, variant_id, values), Type::Enum(enum_name, eid)))
     }
 
@@ -145,7 +127,6 @@ impl<'a> Parser<'a> {
         payload: &[Type],
         remaining: usize,
         nodes_left: &mut usize,
-        effects: &mut SharedExpressionEffects,
     ) -> Option<Vec<Expr>> {
         if arguments.len() != payload.len() {
             return None;
@@ -153,9 +134,9 @@ impl<'a> Parser<'a> {
         let mut values = Vec::with_capacity(payload.len());
         for (argument, &expected) in arguments.iter().zip(payload) {
             let (value, actual) = if expected == Type::String {
-                self.lower_shared_argument(argument, expected, remaining, nodes_left, effects)?
+                self.lower_shared_argument(argument, expected, remaining, nodes_left)?
             } else {
-                self.lower_shared_expression(argument, remaining, nodes_left, effects)?
+                self.lower_shared_expression(argument, remaining, nodes_left)?
             };
             if !self.matches_value_type(expected, actual, Some(&argument.range)) {
                 return None;
@@ -170,12 +151,11 @@ impl<'a> Parser<'a> {
         expression: &ae_syntax::expression::Expression,
         remaining: usize,
         nodes_left: &mut usize,
-        effects: &mut SharedExpressionEffects,
     ) -> Option<(Expr, Type)> {
         use ae_syntax::expression::ExpressionKind;
 
         if matches!(expression.kind, ExpressionKind::Field { .. }) {
-            let (value, ty) = self.lower_shared_field(expression, remaining, nodes_left, effects)?;
+            let (value, ty) = self.lower_shared_field(expression, remaining, nodes_left)?;
             // Owned fields need the typed parser's context-sensitive move checks.
             return matches!(ty, Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char).then_some((value, ty));
         }
@@ -211,15 +191,12 @@ impl<'a> Parser<'a> {
                 let (Expr::Variable(slot, _, _, _), ty) = self.lower_resolved_local(name, base.range.start)? else {
                     return None;
                 };
-                if effects.moves.contains(&slot) {
-                    return None;
-                }
                 let bracket = self.cursor.tokens.get(self.cursor.tokens.partition_point(|token| token.offset < base.range.end))?;
                 if bracket.kind != Kind::LBracket {
                     return None;
                 }
                 let (line, column) = (bracket.line, bracket.column);
-                let (index, Type::Int(IntTy::I64)) = self.lower_shared_expression(index, remaining, nodes_left, effects)? else {
+                let (index, Type::Int(IntTy::I64)) = self.lower_shared_expression(index, remaining, nodes_left)? else {
                     return None;
                 };
                 let index = Box::new(index);
@@ -260,7 +237,7 @@ impl<'a> Parser<'a> {
                     }
                     _ => return None,
                 };
-                self.lower_shared_struct_fields(sid, fields, remaining, nodes_left, effects)
+                self.lower_shared_struct_fields(sid, fields, remaining, nodes_left)
             }
             ExpressionKind::Vector(elements) => {
                 let token = self.cursor.tokens.get(self.cursor.tokens.partition_point(|token| token.offset < expression.range.start))?;
@@ -268,7 +245,7 @@ impl<'a> Parser<'a> {
                 let mut elem_ty = None;
                 let mut values = Vec::new();
                 for element in elements {
-                    let (value, element_type) = self.lower_shared_expression(element, remaining, nodes_left, effects)?;
+                    let (value, element_type) = self.lower_shared_expression(element, remaining, nodes_left)?;
                     if !matches!(element_type, Type::Int(IntTy::I64) | Type::Float(FloatTy::F64)) {
                         return None;
                     }
@@ -297,7 +274,7 @@ impl<'a> Parser<'a> {
                 Some((Expr::BorrowAs(Box::new(operand), *mutable, token.line, token.column), ty))
             }
             ExpressionKind::PointerCast { base, mutable, pointee } => {
-                let (operand, base_type) = self.lower_shared_expression(base, remaining, nodes_left, effects)?;
+                let (operand, base_type) = self.lower_shared_expression(base, remaining, nodes_left)?;
                 if !matches!(base_type, Type::Ptr(_) | Type::PtrMut(_)) {
                     return None;
                 }
@@ -309,9 +286,9 @@ impl<'a> Parser<'a> {
                 let ty = if *mutable { Type::PtrMut(id) } else { Type::Ptr(id) };
                 Some((Expr::PtrCast(Box::new(operand), *mutable, id, token.line, token.column), ty))
             }
-            ExpressionKind::Group(inner) => self.lower_shared_expression(inner, remaining, nodes_left, effects),
+            ExpressionKind::Group(inner) => self.lower_shared_expression(inner, remaining, nodes_left),
             ExpressionKind::Qualified { .. } => {
-                self.lower_shared_variant(expression, &[], remaining, nodes_left, effects)
+                self.lower_shared_variant(expression, &[], remaining, nodes_left)
             }
             ExpressionKind::Call { callee, arguments } => {
                 if matches!(callee.kind, ExpressionKind::Qualified { .. }) {
@@ -321,7 +298,7 @@ impl<'a> Parser<'a> {
                             return None;
                         }
                     }
-                    return self.lower_shared_variant(callee, arguments, remaining, nodes_left, effects);
+                    return self.lower_shared_variant(callee, arguments, remaining, nodes_left);
                 }
                 let (base, types) = match &callee.kind {
                     ExpressionKind::BracketedCallTarget { base, arguments } => (base.as_ref(), Some(arguments.as_slice())),
@@ -363,13 +340,13 @@ impl<'a> Parser<'a> {
                     return None;
                 }
                 let params = params.clone();
-                let args = self.lower_shared_call_arguments(arguments, &params, remaining, nodes_left, effects)?;
+                let args = self.lower_shared_call_arguments(arguments, &params, remaining, nodes_left)?;
                 Some((self.call_at(expression.range.end, id, args, ret), ret))
             }
             ExpressionKind::Prefix { operator, operand } => {
                 let token = self.cursor.tokens.get(self.cursor.tokens.partition_point(|token| token.offset < expression.range.start))?;
                 let position = (token.line, token.column);
-                let operand = self.lower_shared_expression(operand, remaining, nodes_left, effects)?;
+                let operand = self.lower_shared_expression(operand, remaining, nodes_left)?;
                 self.lower_prefix(operator.clone(), operand, position, None).ok()
             }
             ExpressionKind::Binary { left, operator, right } => {
@@ -383,8 +360,8 @@ impl<'a> Parser<'a> {
                 } else {
                     Self::lower_shared_expression
                 };
-                let left = lower_operand(self, left, remaining, nodes_left, effects)?;
-                let right = lower_operand(self, right, remaining, nodes_left, effects)?;
+                let left = lower_operand(self, left, remaining, nodes_left)?;
+                let right = lower_operand(self, right, remaining, nodes_left)?;
                 self.lower_infix(left, operator.clone(), right, position, None).ok()
             }
             _ => None,
@@ -397,7 +374,6 @@ impl<'a> Parser<'a> {
         fields: &[ae_syntax::expression::FieldInitializer],
         remaining: usize,
         nodes_left: &mut usize,
-        effects: &mut SharedExpressionEffects,
     ) -> Option<(Expr, Type)> {
         let def = self.tables.structs.get(sid)?;
         self.require_public("struct", &def.name, &def.file, def.public).ok()?;
@@ -412,7 +388,7 @@ impl<'a> Parser<'a> {
                 return None;
             }
             let expected = declared_fields[slot].1;
-            let (value, actual) = self.lower_shared_argument(&field.value, expected, remaining, nodes_left, effects)?;
+            let (value, actual) = self.lower_shared_argument(&field.value, expected, remaining, nodes_left)?;
             if !self.matches_value_type(expected, actual, Some(&field.value.range)) {
                 return None;
             }
@@ -428,7 +404,6 @@ impl<'a> Parser<'a> {
         params: &[Type],
         remaining: usize,
         nodes_left: &mut usize,
-        effects: &mut SharedExpressionEffects,
     ) -> Option<Vec<Argument>> {
         use ae_syntax::expression::ExpressionKind;
         let mut args = Vec::with_capacity(arguments.len());
@@ -440,9 +415,6 @@ impl<'a> Parser<'a> {
                     };
                     use super::declarations::CallBorrow;
                     if matches!(CallBorrow::classify(expected, actual), Some(borrow) if !borrow.address()) {
-                        if effects.moves.contains(&slot) {
-                            return None;
-                        }
                         args.push(Argument::Borrow(slot, false));
                         continue;
                     }
@@ -461,9 +433,6 @@ impl<'a> Parser<'a> {
                 let (Expr::Variable(slot, ..), actual) = self.lower_resolved_local(name, name_range.start)? else {
                     return None;
                 };
-                if effects.moves.contains(&slot) {
-                    return None;
-                }
                 use super::declarations::CallBorrow;
                 let borrow = CallBorrow::classify(expected, actual)?;
                 if matches!(borrow, CallBorrow::Struct { .. }) && *mutable && !self.bindings.names.get(name)?.1 {
@@ -472,7 +441,7 @@ impl<'a> Parser<'a> {
                 args.push(Argument::Borrow(slot, borrow.address()));
                 continue;
             }
-            let value = self.lower_shared_argument(argument, expected, remaining, nodes_left, effects)?;
+            let value = self.lower_shared_argument(argument, expected, remaining, nodes_left)?;
             args.push(match (expected, value) {
                 (Type::StrView, (value, Type::String | Type::StrView)) => Argument::View(value),
                 (expected, (value, actual)) if self.matches_value_type(expected, actual, Some(&argument.range)) => Argument::Value(value),
@@ -482,20 +451,13 @@ impl<'a> Parser<'a> {
         Some(args)
     }
 
-
-
-
-    pub(super) fn commit_shared_effects(&mut self, effects: SharedExpressionEffects) {
-        self.legacy_borrow.moved.extend(effects.moves);
-    }
-
     pub(super) fn shared_expression_start(kind: &Kind) -> bool {
         matches!(kind, Kind::Number(_) | Kind::Float(_) | Kind::True | Kind::False |
             Kind::Text(_) | Kind::LParen | Kind::Ident(_) | Kind::Amp)
             || ae_syntax::operator::prefix_binding_power(kind).is_some()
     }
 
-    pub(super) fn lower_shared_value(&mut self, boundary: Option<Kind>, moving: bool) -> Option<(Expr, Type)> {
+    pub(super) fn lower_shared_value(&mut self, boundary: Option<Kind>) -> Option<(Expr, Type)> {
         if !Self::shared_expression_start(self.current()) {
             return None;
         }
@@ -524,28 +486,15 @@ impl<'a> Parser<'a> {
             (64, 128)
         };
         let mut nodes_left = budget;
-        let mut effects = SharedExpressionEffects::default();
         let value = match &expression.kind {
             ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(name))
                 if self.bindings.names.contains_key(name) =>
             {
                 nodes_left = nodes_left.checked_sub(1)?;
-                let value = self.lower_resolved_local(name, expression.range.start)?;
-                let Expr::Variable(id, ty, ..) = &value.0 else { unreachable!("resolved local") };
-                // Owned locals move on `moving`; copy-semantics handles
-                // (Exec, Pool, Chan, Atomic, Mutex, Guard, TaskScope) and
-                // views never move, so their reads route the same way the
-                // typed parse reads them.
-                if moving && self.is_owned(*ty) {
-                    let id = *id;
-                    self.cursor.pos = end;
-                    self.legacy_borrow.moved.insert(id);
-                }
-                value
+                self.lower_resolved_local(name, expression.range.start)?
             }
-            _ => self.lower_shared_expression(expression, depth, &mut nodes_left, &mut effects)?,
+            _ => self.lower_shared_expression(expression, depth, &mut nodes_left)?,
         };
-        self.commit_shared_effects(effects);
         if boundary.is_none() {
             self.guards.expression_nodes += budget - nodes_left;
         }
