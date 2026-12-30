@@ -12,52 +12,12 @@ impl PureMirBuilder<'_> {
         &mut self,
         expr: &Expr,
     ) -> (&'static str, Vec<Operand>) {
-        // The network intrinsics trap at their call site; the span is applied
+        // Runtime intrinsics trap at their call site; the span is applied
         // after the arms build the operands, because materializing an
         // argument temporary would otherwise consume it.
-        let net_span = match expr {
-            Expr::TcpListen(_, line, column)
-            | Expr::TcpAccept(_, line, column)
-            | Expr::TcpShutdownWrite(_, line, column)
-            | Expr::TcpClose(_, line, column)
-            | Expr::TlsClose(_, line, column)
-            | Expr::TermRawOn(line, column)
-            | Expr::TermRawOff(line, column)
-            | Expr::TermCols(line, column)
-            | Expr::TermRows(line, column)
-            | Expr::ProcSpawn(_, line, column)
-            | Expr::ProcSpawnPty(_, line, column)
-            | Expr::ProcWait(_, line, column)
-            | Expr::ProcKill(_, line, column)
-            | Expr::ProcClose(_, line, column)
-            | Expr::PluginOpen(_, line, column)
-            | Expr::PluginClose(_, line, column)
-            | Expr::UnlockFile(_, line, column)
-            | Expr::TcpPort(_, line, column)
-            | Expr::UdpBind(_, line, column)
-            | Expr::UdpPort(_, line, column)
+        let call_span = match expr {
+            Expr::RuntimeCall(_, _, _, line, column)
             | Expr::ParseF64(_, line, column) => Some((*line, *column)),
-            Expr::TcpConnect(_, _, line, column)
-            | Expr::TcpSend(_, _, line, column)
-            | Expr::TcpRecv(_, _, line, column)
-            | Expr::TcpRecvExact(_, _, line, column)
-            | Expr::TlsConnect(_, _, line, column)
-            | Expr::TlsSend(_, _, line, column)
-            | Expr::TlsRecv(_, _, line, column)
-            | Expr::TermReadKey(_, line, column)
-            | Expr::ProcWrite(_, _, line, column)
-            | Expr::TcpSetNonblocking(_, _, line, column)
-            | Expr::TcpWaitRead(_, _, line, column)
-            | Expr::UdpRecvFrom(_, _, line, column) => Some((*line, *column)),
-            Expr::ProcRead(_, _, _, line, column) => Some((*line, *column)),
-            Expr::PluginCall(_, _, _, line, column) => Some((*line, *column)),
-            Expr::TcpRecvTimeout(_, _, _, _, line, column)
-            | Expr::UdpRecvTimeout(_, _, _, _, line, column)
-            | Expr::UdpSendTo(_, _, _, _, line, column)
-            | Expr::LockFile(_, _, _, line, column) => Some((*line, *column)),
-            Expr::ProcPtyResize(_, _, _, line, column) => Some((*line, *column)),
-            Expr::TcpTryRecv(_, _, _, line, column)
-            | Expr::TcpAcceptTimeout(_, _, _, line, column) => Some((*line, *column)),
             _ => None,
         };
         let result = match expr {
@@ -234,7 +194,7 @@ impl PureMirBuilder<'_> {
             Expr::Bytes(e, ..) => ("bytes", vec![self.lower_operand(e)]),
             _ => self.lower_system_args(expr),
         };
-        if let Some((line, column)) = net_span {
+        if let Some((line, column)) = call_span {
             self.pending_span = Some(self.span_at(line, column));
         }
         result

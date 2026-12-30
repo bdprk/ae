@@ -287,18 +287,8 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
         | Expr::WriteStdout(a)
         | Expr::WriteStderr(a)
         | Expr::SleepMs(a)
-        | Expr::TermReadKey(a, ..)
         | Expr::Neg(a, ..)
         | Expr::Not(a)
-        | Expr::TcpListen(a, ..)
-        | Expr::TcpAccept(a, ..)
-        | Expr::TcpShutdownWrite(a, ..)
-        | Expr::TcpClose(a, ..)
-        | Expr::TlsClose(a, ..)
-        | Expr::TcpPort(a, ..)
-        | Expr::TcpRecvQueued(a, ..)
-        | Expr::UdpBind(a, ..)
-        | Expr::UdpPort(a, ..)
         | Expr::ReadFile(a, ..)
         | Expr::Bytes(a, ..)
         | Expr::ReadFileBytes(a, ..)
@@ -324,29 +314,16 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
         | Expr::SetCwd(a, ..)
         | Expr::Env(a, ..)
         | Expr::ToI64(a, ..)
-        | Expr::UnlockFile(a, ..)
         | Expr::TryReadLink(a, ..)
-        | Expr::TryRealPath(a, ..)
-        | Expr::PluginOpen(a, ..) => walk_expr(a, moved),
+        | Expr::TryRealPath(a, ..) => walk_expr(a, moved),
         Expr::Tokens(id, _, sep, ..) => {
             let base = moved.read(*id);
             let separator = walk_expr(sep, moved);
             base.or(separator)
         }
-        Expr::ProcRead(a, b, c, ..)
-        | Expr::LockFile(a, b, c, ..)
-        | Expr::ProcPtyResize(a, b, c, ..) => {
-            let first = walk_expr(a, moved);
-            let second = walk_expr(b, moved);
-            let third = walk_expr(c, moved);
-            first.or(second).or(third)
-        }
-        Expr::PluginCall(a, b, c, ..) => {
-            let first = walk_expr(a, moved);
-            let second = walk_expr(b, moved);
-            let third = walk_expr(c, moved);
-            first.or(second).or(third)
-        }
+        Expr::RuntimeCall(_, args, ..) => args.iter().fold(None, |first, arg| {
+            first.or(walk_expr(arg, moved))
+        }),
         Expr::StrEq(a, b, _)
         | Expr::Contains(a, b, ..)
         | Expr::Split(a, b, ..)
@@ -366,58 +343,10 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
         | Expr::JsonLen(a, b, ..)
         | Expr::TryAppendFile(a, b, ..)
         | Expr::Utf8Prefix(a, b, ..)
-        | Expr::TcpConnect(a, b, ..)
-        | Expr::TcpSend(a, b, ..)
-        | Expr::TcpRecv(a, b, ..)
-        | Expr::TcpRecvExact(a, b, ..)
-        | Expr::TlsConnect(a, b, ..)
-        | Expr::TlsSend(a, b, ..)
-        | Expr::TlsRecv(a, b, ..)
-        | Expr::ProcWrite(a, b, ..)
         | Expr::TrySymlink(a, b, ..) => {
             let left = walk_expr(a, moved);
             let right = walk_expr(b, moved);
             left.or(right)
-        }
-        Expr::TcpRecvTimeout(a, b, c, ..) => {
-            if let Some(violation) = walk_expr(a, moved) {
-                return Some(violation);
-            }
-            if let Some(violation) = walk_expr(b, moved) {
-                return Some(violation);
-            }
-            walk_expr(c, moved)
-        }
-        Expr::UdpSendTo(a, b, c, d, ..) => {
-            if let Some(violation) = walk_expr(a, moved) {
-                return Some(violation);
-            }
-            if let Some(violation) = walk_expr(b, moved) {
-                return Some(violation);
-            }
-            if let Some(violation) = walk_expr(c, moved) {
-                return Some(violation);
-            }
-            walk_expr(d, moved)
-        }
-        Expr::UdpRecvTimeout(a, b, c, ..) => {
-            if let Some(violation) = walk_expr(a, moved) {
-                return Some(violation);
-            }
-            if let Some(violation) = walk_expr(b, moved) {
-                return Some(violation);
-            }
-            walk_expr(c, moved)
-        }
-        Expr::TcpSetNonblocking(a, b, ..)
-        | Expr::TcpWaitRead(a, b, ..)
-        | Expr::TcpTryRecv(a, b, ..)
-        | Expr::TcpAcceptTimeout(a, b, ..)
-        | Expr::UdpRecvFrom(a, b, ..) => {
-            if let Some(violation) = walk_expr(a, moved) {
-                return Some(violation);
-            }
-            walk_expr(b, moved)
         }
         Expr::SliceView(id, _, start, end, ..) => {
             let base = moved.read(*id);
@@ -489,16 +418,6 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
         | Expr::FnRef(..)
         | Expr::NowMs
         | Expr::NowS
-        | Expr::TermRawOn(..)
-        | Expr::TermRawOff(..)
-        | Expr::TermCols(..)
-        | Expr::TermRows(..)
-        | Expr::ProcSpawn(..)
-        | Expr::ProcSpawnPty(..)
-        | Expr::ProcWait(..)
-        | Expr::ProcKill(..)
-        | Expr::ProcClose(..)
-        | Expr::PluginClose(..)
         | Expr::Args(..)
         | Expr::ReadStdin(..)
         | Expr::ReadLine(..)

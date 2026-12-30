@@ -5664,6 +5664,23 @@ fn closure_captures_function_value_and_its_argument() {
 }
 
 #[test]
+fn queued_byte_query_preserves_the_runtime_call_location() {
+    let dir = unique_temp_dir("queued_bytes_span");
+    let source = dir.join("queued.ae");
+    fs::write(&source, "fn main() {\n    print(tcp_recv_queued(1));\n}\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("emit-c")
+        .arg(&source)
+        .output()
+        .unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let c = String::from_utf8(output.stdout).unwrap();
+    let call = c.lines().find(|line| line.contains("= ae_net_tcp_recv_queued(")).unwrap();
+    assert!(call.contains("(size_t)2, (size_t)11"), "{call}");
+}
+
+#[test]
 fn closure_captures_pointer_offset_count() {
     let dir = unique_temp_dir("closure_pointer_count");
     let source = dir.join("capture.ae");

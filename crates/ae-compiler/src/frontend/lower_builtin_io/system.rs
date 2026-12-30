@@ -10,6 +10,7 @@ impl<'a> Parser<'a> {
         line: usize,
         column: usize,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
+        let runtime = |op, args, ty| (Expr::RuntimeCall(op, args, ty, line, column), ty);
         match name {
             // Native TCP (M4.4 first rung): opaque i64 socket handles.
             // The calls block; failure traps with the call's position.
@@ -26,10 +27,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("tcp_recv_queued expects an i64 handle"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::TcpRecvQueued(Box::new(arg), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("tcp_recv_queued", vec![arg], Type::Int(IntTy::I64)))
             }
             "tcp_listen" | "tcp_accept" | "tcp_close" | "tcp_port" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -39,13 +37,13 @@ impl<'a> Parser<'a> {
                     return Err(self.fail(&format!("{name} expects an i64")));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                let value = match name {
-                    "tcp_listen" => Expr::TcpListen(Box::new(arg), line, column),
-                    "tcp_accept" => Expr::TcpAccept(Box::new(arg), line, column),
-                    "tcp_close" => Expr::TcpClose(Box::new(arg), line, column),
-                    _ => Expr::TcpPort(Box::new(arg), line, column),
+                let op = match name {
+                    "tcp_listen" => "tcp_listen",
+                    "tcp_accept" => "tcp_accept",
+                    "tcp_close" => "tcp_close",
+                    _ => "tcp_port",
                 };
-                Ok((value, Type::Int(IntTy::I64)))
+                Ok(runtime(op, vec![arg], Type::Int(IntTy::I64)))
             }
             "tcp_connect" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -62,10 +60,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("tcp_connect expects an i64 port"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::TcpConnect(Box::new(host), Box::new(port), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("tcp_connect", vec![host, port], Type::Int(IntTy::I64)))
             }
             "tcp_send" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -82,10 +77,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("tcp_send expects a string or string view"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::TcpSend(Box::new(handle), Box::new(data), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("tcp_send", vec![handle, data], Type::Int(IntTy::I64)))
             }
             "tls_connect" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -102,10 +94,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("tls_connect expects an i64 port"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::TlsConnect(Box::new(host), Box::new(port), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("tls_connect", vec![host, port], Type::Int(IntTy::I64)))
             }
             "tls_send" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -122,10 +111,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("tls_send expects a string or string view"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::TlsSend(Box::new(handle), Box::new(data), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("tls_send", vec![handle, data], Type::Int(IntTy::I64)))
             }
             "tls_recv" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -142,10 +128,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("tls_recv expects an i64 limit"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::TlsRecv(Box::new(handle), Box::new(limit), line, column),
-                    Type::String,
-                ))
+                Ok(runtime("tls_recv", vec![handle, limit], Type::String))
             }
             "tls_close" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -156,30 +139,18 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("tls_close expects an i64 handle"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::TlsClose(Box::new(handle), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("tls_close", vec![handle], Type::Int(IntTy::I64)))
             }
-            "term_raw_on" => {
+            "term_raw_on" | "term_raw_off" | "term_cols" | "term_rows" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 0)?;
                 self.seek_scalar_offset(expression.range.end);
-                Ok((Expr::TermRawOn(line, column), Type::Int(IntTy::I64)))
-            }
-            "term_raw_off" => {
-                self.expect_resolved_builtin_arity(expression, arguments, 0)?;
-                self.seek_scalar_offset(expression.range.end);
-                Ok((Expr::TermRawOff(line, column), Type::Int(IntTy::I64)))
-            }
-            "term_cols" | "term_rows" => {
-                self.expect_resolved_builtin_arity(expression, arguments, 0)?;
-                self.seek_scalar_offset(expression.range.end);
-                let value = if name == "term_cols" {
-                    Expr::TermCols(line, column)
-                } else {
-                    Expr::TermRows(line, column)
+                let op = match name {
+                    "term_raw_on" => "term_raw_on",
+                    "term_raw_off" => "term_raw_off",
+                    "term_cols" => "term_cols",
+                    _ => "term_rows",
                 };
-                Ok((value, Type::Int(IntTy::I64)))
+                Ok(runtime(op, vec![], Type::Int(IntTy::I64)))
             }
             "term_read_key" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -192,10 +163,7 @@ impl<'a> Parser<'a> {
                     );
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::TermReadKey(Box::new(timeout), line, column),
-                    Type::String,
-                ))
+                Ok(runtime("term_read_key", vec![timeout], Type::String))
             }
             "proc_spawn" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -206,10 +174,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("proc_spawn expects a string command"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::ProcSpawn(Box::new(command), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("proc_spawn", vec![command], Type::Int(IntTy::I64)))
             }
             "proc_spawn_pty" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -220,10 +185,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("proc_spawn_pty expects a string command"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::ProcSpawnPty(Box::new(command), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("proc_spawn_pty", vec![command], Type::Int(IntTy::I64)))
             }
             "proc_pty_resize" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 3)?;
@@ -246,16 +208,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("proc_pty_resize expects i64 columns"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::ProcPtyResize(
-                        Box::new(handle),
-                        Box::new(rows),
-                        Box::new(cols),
-                        line,
-                        column,
-                    ),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("proc_pty_resize", vec![handle, rows, cols], Type::Int(IntTy::I64)))
             }
             "proc_read" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 3)?;
@@ -278,16 +231,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("proc_read expects an i64 limit"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::ProcRead(
-                        Box::new(handle),
-                        Box::new(which),
-                        Box::new(limit),
-                        line,
-                        column,
-                    ),
-                    Type::String,
-                ))
+                Ok(runtime("proc_read", vec![handle, which, limit], Type::String))
             }
             "proc_write" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -304,10 +248,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("proc_write expects a string or string view"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::ProcWrite(Box::new(handle), Box::new(data), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("proc_write", vec![handle, data], Type::Int(IntTy::I64)))
             }
             "proc_wait" | "proc_kill" | "proc_close" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -318,14 +259,12 @@ impl<'a> Parser<'a> {
                     return Err(self.fail(&format!("{name} expects an i64 handle")));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                let value = if name == "proc_wait" {
-                    Expr::ProcWait(Box::new(handle), line, column)
-                } else if name == "proc_kill" {
-                    Expr::ProcKill(Box::new(handle), line, column)
-                } else {
-                    Expr::ProcClose(Box::new(handle), line, column)
+                let op = match name {
+                    "proc_wait" => "proc_wait",
+                    "proc_kill" => "proc_kill",
+                    _ => "proc_close",
                 };
-                Ok((value, Type::Int(IntTy::I64)))
+                Ok(runtime(op, vec![handle], Type::Int(IntTy::I64)))
             }
             "plugin_open" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -336,10 +275,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("plugin_open expects a string path"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::PluginOpen(Box::new(path), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("plugin_open", vec![path], Type::Int(IntTy::I64)))
             }
             "plugin_call" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 3)?;
@@ -362,16 +298,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("plugin_call expects a string input"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::PluginCall(
-                        Box::new(handle),
-                        Box::new(symbol),
-                        Box::new(input),
-                        line,
-                        column,
-                    ),
-                    Type::String,
-                ))
+                Ok(runtime("plugin_call", vec![handle, symbol, input], Type::String))
             }
             "plugin_close" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -382,10 +309,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("plugin_close expects an i64 handle"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::PluginClose(Box::new(handle), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("plugin_close", vec![handle], Type::Int(IntTy::I64)))
             }
             "lock_file" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 3)?;
@@ -408,16 +332,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("lock_file expects a bool 'wait'"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::LockFile(
-                        Box::new(path),
-                        Box::new(exclusive),
-                        Box::new(wait),
-                        line,
-                        column,
-                    ),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("lock_file", vec![path, exclusive, wait], Type::Int(IntTy::I64)))
             }
             "unlock_file" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -428,10 +343,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("unlock_file expects an i64 handle"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::UnlockFile(Box::new(handle), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("unlock_file", vec![handle], Type::Int(IntTy::I64)))
             }
             _ => unreachable!("resolved builtin dispatch"),
         }

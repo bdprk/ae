@@ -10,6 +10,7 @@ impl<'a> Parser<'a> {
         line: usize,
         column: usize,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
+        let runtime = |op, args, ty| (Expr::RuntimeCall(op, args, ty, line, column), ty);
         match name {
             "tcp_recv" | "tcp_recv_exact" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -26,12 +27,8 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("tcp_recv expects an i64 limit"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                let value = if name == "tcp_recv_exact" {
-                    Expr::TcpRecvExact(Box::new(handle), Box::new(limit), line, column)
-                } else {
-                    Expr::TcpRecv(Box::new(handle), Box::new(limit), line, column)
-                };
-                Ok((value, Type::String))
+                let op = if name == "tcp_recv_exact" { "tcp_recv_exact" } else { "tcp_recv" };
+                Ok(runtime(op, vec![handle, limit], Type::String))
             }
             // UDP datagrams: bind loopback, send to a host/port, and
             // receive one datagram (blocking; an empty datagram is legal,
@@ -45,10 +42,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("udp_bind expects an i64 port"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::UdpBind(Box::new(port), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("udp_bind", vec![port], Type::Int(IntTy::I64)))
             }
             "udp_port" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -59,10 +53,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("udp_port expects an i64 handle"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::UdpPort(Box::new(handle), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("udp_port", vec![handle], Type::Int(IntTy::I64)))
             }
             "udp_send_to" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 4)?;
@@ -91,17 +82,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("udp_send_to expects a string or string view"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::UdpSendTo(
-                        Box::new(handle),
-                        Box::new(host),
-                        Box::new(port),
-                        Box::new(text),
-                        line,
-                        column,
-                    ),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("udp_send_to", vec![handle, host, port, text], Type::Int(IntTy::I64)))
             }
             "udp_recv_from" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -118,10 +99,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("udp_recv_from expects an i64 limit"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::UdpRecvFrom(Box::new(handle), Box::new(limit), line, column),
-                    Type::String,
-                ))
+                Ok(runtime("udp_recv_from", vec![handle, limit], Type::String))
             }
             // A datagram receive with a deadline: Ok(data) or
             // Err("timed out"); the timeout applies to this call only.
@@ -149,17 +127,7 @@ impl<'a> Parser<'a> {
                 }
                 let ty = self.prelude_type("ReadResult");
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::UdpRecvTimeout(
-                        Box::new(handle),
-                        Box::new(limit),
-                        Box::new(wait),
-                        ty,
-                        line,
-                        column,
-                    ),
-                    ty,
-                ))
+                Ok(runtime("udp_recv_timeout", vec![handle, limit, wait], ty))
             }
             // Half-close: stop sending while the peer may still reply.
             "tcp_shutdown_write" => {
@@ -171,10 +139,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("tcp_shutdown_write expects an i64 handle"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::TcpShutdownWrite(Box::new(handle), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("tcp_shutdown_write", vec![handle], Type::Int(IntTy::I64)))
             }
             // A server-side deadline: IntResult::Ok(handle) when a
             // connection arrived inside the budget, Err("timed out")
@@ -197,10 +162,7 @@ impl<'a> Parser<'a> {
                 }
                 let ty = self.prelude_type("IntResult");
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::TcpAcceptTimeout(Box::new(handle), Box::new(wait), ty, line, column),
-                    ty,
-                ))
+                Ok(runtime("tcp_accept_timeout", vec![handle, wait], ty))
             }
             // Non-blocking mode and readiness (M4.4.02 application
             // surface): set the socket nonblocking, wait for readability
@@ -220,10 +182,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("tcp_set_nonblocking expects a bool"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::TcpSetNonblocking(Box::new(handle), Box::new(on), line, column),
-                    Type::Int(IntTy::I64),
-                ))
+                Ok(runtime("tcp_set_nonblocking", vec![handle, on], Type::Int(IntTy::I64)))
             }
             "tcp_wait_read" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -240,10 +199,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("tcp_wait_read expects an i64 millisecond budget"));
                 }
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::TcpWaitRead(Box::new(handle), Box::new(wait), line, column),
-                    Type::Bool,
-                ))
+                Ok(runtime("tcp_wait_read", vec![handle, wait], Type::Bool))
             }
             "tcp_try_recv" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -261,10 +217,7 @@ impl<'a> Parser<'a> {
                 }
                 let ty = self.prelude_type("ReadResult");
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::TcpTryRecv(Box::new(handle), Box::new(limit), ty, line, column),
-                    ty,
-                ))
+                Ok(runtime("tcp_try_recv", vec![handle, limit], ty))
             }
             // A receive with a deadline: Ok(data) (empty = EOF) or
             // Err("timed out"); the timeout applies to this call only.
@@ -292,17 +245,7 @@ impl<'a> Parser<'a> {
                 }
                 let ty = self.prelude_type("ReadResult");
                 self.seek_scalar_offset(expression.range.end);
-                Ok((
-                    Expr::TcpRecvTimeout(
-                        Box::new(handle),
-                        Box::new(limit),
-                        Box::new(wait),
-                        ty,
-                        line,
-                        column,
-                    ),
-                    ty,
-                ))
+                Ok(runtime("tcp_recv_timeout", vec![handle, limit, wait], ty))
             }
             "parse_int" => {
                 self.expect_resolved_builtin_arity(expression, arguments, 1)?;

@@ -365,56 +365,14 @@ fn walk_expr(
         | Expr::JsonBool(a, b, ..)
         | Expr::JsonLen(a, b, ..)
         | Expr::JsonHas(a, b, ..)
-        | Expr::TcpConnect(a, b, ..)
-        | Expr::TcpSend(a, b, ..)
-        | Expr::TcpRecv(a, b, ..)
-        | Expr::TcpRecvExact(a, b, ..)
-        | Expr::TlsConnect(a, b, ..)
-        | Expr::TlsSend(a, b, ..)
-        | Expr::TlsRecv(a, b, ..)
-        | Expr::ProcWrite(a, b, ..)
         | Expr::TrySymlink(a, b, ..) => {
             walk_expr(a, used, mutated);
             walk_expr(b, used, mutated);
         }
-        Expr::ProcRead(a, b, c, ..)
-        | Expr::LockFile(a, b, c, ..)
-        | Expr::ProcPtyResize(a, b, c, ..) => {
-            walk_expr(a, used, mutated);
-            walk_expr(b, used, mutated);
-            walk_expr(c, used, mutated);
-        }
-        Expr::PluginCall(a, b, c, ..) => {
-            walk_expr(a, used, mutated);
-            walk_expr(b, used, mutated);
-            walk_expr(c, used, mutated);
-        }
-        Expr::UnlockFile(a, ..) => {
-            walk_expr(a, used, mutated);
-        }
-        Expr::TcpRecvTimeout(a, b, c, ..) => {
-            walk_expr(a, used, mutated);
-            walk_expr(b, used, mutated);
-            walk_expr(c, used, mutated);
-        }
-        Expr::UdpSendTo(a, b, c, d, ..) => {
-            walk_expr(a, used, mutated);
-            walk_expr(b, used, mutated);
-            walk_expr(c, used, mutated);
-            walk_expr(d, used, mutated);
-        }
-        Expr::UdpRecvTimeout(a, b, c, ..) => {
-            walk_expr(a, used, mutated);
-            walk_expr(b, used, mutated);
-            walk_expr(c, used, mutated);
-        }
-        Expr::TcpSetNonblocking(a, b, ..)
-        | Expr::TcpWaitRead(a, b, ..)
-        | Expr::TcpTryRecv(a, b, ..)
-        | Expr::TcpAcceptTimeout(a, b, ..)
-        | Expr::UdpRecvFrom(a, b, ..) => {
-            walk_expr(a, used, mutated);
-            walk_expr(b, used, mutated);
+        Expr::RuntimeCall(_, args, ..) => {
+            for arg in args {
+                walk_expr(arg, used, mutated);
+            }
         }
         Expr::Neg(a, ..)
         | Expr::Not(a)
@@ -422,16 +380,6 @@ fn walk_expr(
         | Expr::WriteStdout(a)
         | Expr::WriteStderr(a)
         | Expr::SleepMs(a)
-        | Expr::TermReadKey(a, ..)
-        | Expr::TcpListen(a, ..)
-        | Expr::TcpAccept(a, ..)
-        | Expr::TcpShutdownWrite(a, ..)
-        | Expr::TcpClose(a, ..)
-        | Expr::TlsClose(a, ..)
-        | Expr::TcpPort(a, ..)
-        | Expr::TcpRecvQueued(a, ..)
-        | Expr::UdpBind(a, ..)
-        | Expr::UdpPort(a, ..)
         | Expr::ReadFile(a, ..)
         | Expr::Bytes(a, ..)
         | Expr::ReadFileBytes(a, ..)
@@ -441,8 +389,7 @@ fn walk_expr(
         | Expr::ToString(a, ..)
         | Expr::BoolToString(a, ..)
         | Expr::FloatToString(a, ..)
-        | Expr::ToF64(a, ..)
-        | Expr::PluginOpen(a, ..) => walk_expr(a, used, mutated),
+        | Expr::ToF64(a, ..) => walk_expr(a, used, mutated),
         Expr::SliceView(_, _, a, b, ..) => {
             walk_expr(a, used, mutated);
             walk_expr(b, used, mutated);
@@ -543,16 +490,6 @@ fn walk_expr(
         | Expr::F64VecNew(..)
         | Expr::NowMs
         | Expr::NowS
-        | Expr::TermRawOn(..)
-        | Expr::TermRawOff(..)
-        | Expr::TermCols(..)
-        | Expr::TermRows(..)
-        | Expr::ProcSpawn(..)
-        | Expr::ProcSpawnPty(..)
-        | Expr::ProcWait(..)
-        | Expr::ProcKill(..)
-        | Expr::ProcClose(..)
-        | Expr::PluginClose(..)
         | Expr::ClosureLit(_)
         | Expr::FnRef(..)
         | Expr::MapNew(..) => {}
@@ -567,4 +504,21 @@ fn record_place(
     let id = place.slot();
     used.insert(id);
     mutated.insert(id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn process_wait_captures_its_handle() {
+        let ty = Type::Int(IntTy::I64);
+        let handle = Expr::Variable(7, ty, 1, 10);
+        let wait = Expr::RuntimeCall("proc_wait", vec![handle], ty, 1, 1);
+        let mut used = Default::default();
+        let mut mutated = Default::default();
+        walk_expr(&wait, &mut used, &mut mutated);
+        assert_eq!(used, std::collections::HashSet::from([7]));
+        assert!(mutated.is_empty());
+    }
 }

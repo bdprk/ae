@@ -262,49 +262,7 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         | Expr::CountLinesWith(..)
         | Expr::Utf8Len(..)
         | Expr::NowMs
-        | Expr::NowS
-        | Expr::TcpListen(..)
-        | Expr::TcpAccept(..)
-        | Expr::TcpConnect(..)
-        | Expr::TcpSend(..)
-        | Expr::TcpClose(..)
-        | Expr::TcpPort(..)
-        | Expr::TcpRecvQueued(..)
-        | Expr::TlsConnect(..)
-        | Expr::TlsSend(..)
-        | Expr::TlsClose(..)
-        | Expr::TermRawOn(..)
-        | Expr::TermRawOff(..)
-        | Expr::TermCols(..)
-        | Expr::TermRows(..)
-        | Expr::ProcSpawn(..)
-        | Expr::ProcSpawnPty(..)
-        | Expr::ProcPtyResize(..)
-        | Expr::ProcWrite(..)
-        | Expr::ProcWait(..)
-        | Expr::ProcKill(..)
-        | Expr::ProcClose(..)
-        | Expr::PluginOpen(..)
-        | Expr::PluginClose(..)
-        | Expr::LockFile(..)
-        | Expr::UnlockFile(..) => Type::Int(IntTy::I64),
-        Expr::PluginCall(..) => Type::String,
-        // The receive side returns an owned byte string.
-        Expr::TcpRecv(..)
-        | Expr::TcpRecvExact(..)
-        | Expr::TlsRecv(..)
-        | Expr::TermReadKey(..)
-        | Expr::ProcRead(..)
-        | Expr::UdpRecvFrom(..) => Type::String,
-        Expr::TcpRecvTimeout(_, _, _, ty, ..)
-        | Expr::TcpTryRecv(_, _, ty, ..)
-        | Expr::TcpAcceptTimeout(_, _, ty, ..)
-        | Expr::UdpRecvTimeout(_, _, _, ty, ..) => *ty,
-        Expr::TcpSetNonblocking(..)
-        | Expr::TcpShutdownWrite(..)
-        | Expr::UdpBind(..)
-        | Expr::UdpPort(..)
-        | Expr::UdpSendTo(..) => Type::Int(IntTy::I64),
-        Expr::TcpWaitRead(..) => Type::Bool,
+        | Expr::NowS => Type::Int(IntTy::I64),
+        Expr::RuntimeCall(_, _, ty, ..) => *ty,
     }
 }
