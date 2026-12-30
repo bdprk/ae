@@ -58,7 +58,6 @@
 // dotted-quad / "localhost" host and port, and blocks for one datagram on
 // receive (an empty datagram is legal; UDP has no EOF value). The handle is
 // the same descriptor type TCP uses, so `tcp_close` releases it.
-/// A bound loopback UDP socket; the OS handle is closed on drop.
 // HTTP `Content-Encoding` decoding shared by the plain and TLS clients.
 // Core Socket Address & Port Representation (M1.4 / M4.6)
 
@@ -74,6 +73,7 @@ use "format.ae";
 
 // A parsed HTTP response. `status` is 0 when `error` explains why parsing
 // stopped; `headers` keys are lower-cased.
+/// HTTP response with status, headers and body.
 pub struct HttpResponse {
     status: i64,
     reason: string,
@@ -83,6 +83,7 @@ pub struct HttpResponse {
 }
 
 // A parsed HTTP request on the server side.
+/// Parsed HTTP request.
 pub struct HttpRequest {
     method: string,
     target: string,
@@ -92,6 +93,7 @@ pub struct HttpRequest {
     error: string,
 }
 
+/// Reusable HTTP connection with a receive buffer.
 pub struct HttpSession {
     host: string,
     port: i64,
@@ -110,6 +112,7 @@ pub struct HttpSession {
     error: string,
 }
 
+/// Bounded pool of idle HTTP sessions.
 pub struct HttpPool {
     max_idle: i64,
     hosts: Vec[string],
@@ -118,16 +121,19 @@ pub struct HttpPool {
     handles: Vec[i64],
 }
 
+/// Result of a pooled HTTP request.
 pub struct HttpPoolResponse {
     status: i64,
     body: string,
     error: string,
 }
 
+/// Connected TCP socket handle.
 pub struct TcpStream {
     handle: i64,
 }
 
+/// Streaming HTTP response body.
 pub struct HttpBody {
     tcp: TcpStream,
     tls: i64,
@@ -141,6 +147,7 @@ pub struct HttpBody {
     error: string,
 }
 
+/// One decoded server-sent event.
 pub struct SseEvent {
     event: string,
     data: string,
@@ -148,6 +155,7 @@ pub struct SseEvent {
     retry: i64,
 }
 
+/// Incremental server-sent event parser.
 pub struct SseParser {
     buffer: string,
     event: string,
@@ -156,6 +164,7 @@ pub struct SseParser {
     retry: i64,
 }
 
+/// Source or outcome of a loop notification.
 #[derive(Copy)]
 #[stable]
 pub enum LoopEventKind {
@@ -169,12 +178,14 @@ pub enum LoopEventKind {
     Cancelled,
 }
 
+/// Notification emitted by the event loop.
 #[stable]
 pub struct LoopEvent {
     kind: LoopEventKind,
     id: i64,
 }
 
+/// Registered I/O sources and timers.
 #[stable]
 pub struct EventLoop {
     tcp_ids: Vec[i64],
@@ -202,16 +213,19 @@ pub struct TlsStream {
     handle: i64,
 }
 
+/// HTTP response over TLS.
 pub struct HttpsResponse {
     status: i64,
     body: string,
     error: string,
 }
 
+/// A bound loopback UDP socket; the OS handle is closed on drop.
 pub struct UdpSocket {
     handle: i64,
 }
 
+/// IPv4 address and port.
 pub struct SocketAddrV4 {
     ip: Ipv4Addr,
     port: i64,
@@ -270,6 +284,7 @@ fn add_request_header(request: &mut HttpRequest, line: &string) -> () {
 }
 
 // Copy the header value for `name` (case-insensitive), or "" when absent.
+/// Look up a response header.
 pub fn header(response: &HttpResponse, name: &string) -> string {
     let key = http_lower_ascii(name);
     let got = map_get(response.headers, key);
@@ -279,6 +294,7 @@ pub fn header(response: &HttpResponse, name: &string) -> string {
     }
 }
 
+/// Look up a request header.
 pub fn request_header(request: &HttpRequest, name: &string) -> string {
     let key = http_lower_ascii(name);
     let got = map_get(request.headers, key);
@@ -337,6 +353,7 @@ fn parse_response_head(raw: &string, response: &mut HttpResponse, end: i64) -> i
 // so, otherwise everything until the peer closes. The stream is expected to be
 // non-blocking or freshly connected; the reader switches it to non-blocking for
 // the duration of the call.
+/// Read an HTTP response from a TCP stream.
 pub fn read_response(stream: &TcpStream) -> HttpResponse {
     var response = empty_response("");
     stream.set_nonblocking(true);
@@ -424,6 +441,7 @@ pub fn read_response(stream: &TcpStream) -> HttpResponse {
 }
 
 // Decode a chunked body. `raw` starts at the first size line.
+/// Decode a chunked transfer body.
 pub fn decode_chunked(raw: &string) -> ReadResult {
     var out = "";
     var at = 0;
@@ -463,6 +481,7 @@ pub fn decode_chunked(raw: &string) -> ReadResult {
 
 // Send a request and read its response. `extra_headers` is a raw block such as
 // "Accept: text/plain\r\n" (may be empty).
+/// Send one HTTP request to a host and port.
 pub fn request(method: &string, host: &string, port: i64,
 target: &string, extra_headers: &string, body: &string) -> HttpResponse {
     var stream = tcp_dial(host, port);
@@ -481,10 +500,12 @@ target: &string, extra_headers: &string, body: &string) -> HttpResponse {
     return response;
 }
 
+/// Fetch a target using HTTP GET.
 pub fn get(host: &string, port: i64, target: &string) -> HttpResponse {
     return request("GET", host, port, target, "", "");
 }
 
+/// Submit a body with an explicit content type.
 pub fn post(host: &string, port: i64, target: &string, content_type: &string, body: &string) -> HttpResponse {
     let headers = "Content-Type: " + to_string(content_type) + "\r\n";
     return request("POST", host, port, target, headers, body);
@@ -504,6 +525,7 @@ fn empty_request(error: &string) -> HttpRequest {
 }
 
 // Read and parse one request from an accepted connection.
+/// Read an HTTP request from a connected stream.
 pub fn read_request(stream: &TcpStream) -> HttpRequest {
     var request = empty_request("");
     stream.set_nonblocking(true);
@@ -578,6 +600,7 @@ pub fn read_request(stream: &TcpStream) -> HttpRequest {
 }
 
 // Write a complete response and close the connection.
+/// Write an HTTP response to the peer.
 pub fn respond(stream: &TcpStream, status: i64, reason: &string,
 content_type: &string, body: &string) -> i64 {
     var head = "HTTP/1.1 " + to_string(status) + " " + to_string(reason) + "\r\n";
@@ -589,6 +612,7 @@ content_type: &string, body: &string) -> i64 {
 
 // Accept one connection, read one request and hand back both halves so the
 // caller can answer and close.
+/// Accept a connection, read one request and close it.
 pub fn accept_request(listener: &TcpListener) -> HttpRequest {
     var stream = tcp_accept_one(listener);
     let request = read_request(&stream);
@@ -2351,21 +2375,25 @@ impl SseParser {
     }
 }
 
+/// Read the SSE event name.
 #[stable]
 pub fn sse_event_name(event: &SseEvent) -> string {
     return slice(event.event, 0, len(event.event));
 }
 
+/// Read the SSE payload.
 #[stable]
 pub fn sse_event_data(event: &SseEvent) -> string {
     return slice(event.data, 0, len(event.data));
 }
 
+/// Read the SSE identifier.
 #[stable]
 pub fn sse_event_id(event: &SseEvent) -> string {
     return slice(event.id, 0, len(event.id));
 }
 
+/// Read the SSE retry interval.
 #[stable]
 pub fn sse_event_retry(event: &SseEvent) -> i64 {
     return event.retry;
@@ -2507,6 +2535,7 @@ pub fn http_status_class(code: i64) -> i64 {
     return code / 100;
 }
 
+/// Create an empty event loop.
 #[stable]
 pub fn event_loop_new() -> EventLoop {
     return EventLoop {
@@ -2525,6 +2554,7 @@ pub fn event_loop_new() -> EventLoop {
     };
 }
 
+/// Register a TCP handle by ID.
 #[stable]
 pub fn event_loop_add_tcp(el: &mut EventLoop, id: i64, handle: i64) -> () {
     var i = 0;
@@ -2557,6 +2587,7 @@ pub fn event_loop_add_tls(el: &mut EventLoop, id: i64, handle: i64) -> () {
     push(el.tls_handles, handle);
 }
 
+/// Watch a process channel by ID.
 #[stable]
 pub fn event_loop_add_proc(el: &mut EventLoop, id: i64, handle: i64, which: i64) -> () {
     var i = 0;
@@ -2574,6 +2605,7 @@ pub fn event_loop_add_proc(el: &mut EventLoop, id: i64, handle: i64, which: i64)
     push(el.proc_streams, which);
 }
 
+/// Stop watching a TCP source.
 #[stable]
 pub fn event_loop_remove_tcp(el: &mut EventLoop, id: i64) -> () {
     var i = 0;
@@ -2585,6 +2617,7 @@ pub fn event_loop_remove_tcp(el: &mut EventLoop, id: i64) -> () {
     }
 }
 
+/// Stop watching a TLS source.
 #[stable]
 pub fn event_loop_remove_tls(el: &mut EventLoop, id: i64) -> () {
     var i = 0;
@@ -2596,6 +2629,7 @@ pub fn event_loop_remove_tls(el: &mut EventLoop, id: i64) -> () {
     }
 }
 
+/// Stop watching a process channel.
 #[stable]
 pub fn event_loop_remove_proc(el: &mut EventLoop, id: i64) -> () {
     var i = 0;
@@ -2607,6 +2641,7 @@ pub fn event_loop_remove_proc(el: &mut EventLoop, id: i64) -> () {
     }
 }
 
+/// Schedule a timer after a millisecond delay.
 #[stable]
 pub fn event_loop_add_timer(el: &mut EventLoop, id: i64, delay_ms: i64) -> () {
     var d = delay_ms;
@@ -2633,6 +2668,7 @@ pub fn event_loop_add_terminal(el: &mut EventLoop, id: i64) -> () {
     el.terminal_active = true;
 }
 
+/// Disable terminal notifications.
 #[stable]
 pub fn event_loop_remove_terminal(el: &mut EventLoop) -> () {
     el.terminal_active = false;
@@ -2657,6 +2693,7 @@ pub fn event_loop_take_terminal_input(el: &mut EventLoop) -> string {
     return raw;
 }
 
+/// Remove all scheduled timers.
 #[stable]
 pub fn event_loop_clear_timers(el: &mut EventLoop) -> () {
     var i = 0;
@@ -2666,6 +2703,7 @@ pub fn event_loop_clear_timers(el: &mut EventLoop) -> () {
     }
 }
 
+/// Count active timers.
 #[stable]
 pub fn event_loop_active_timers(el: &EventLoop) -> i64 {
     var count = 0;
@@ -2686,6 +2724,7 @@ pub fn event_loop_slot_count(el: &EventLoop) -> i64 {
     return len(el.tcp_ids) + len(el.tls_ids) + len(el.proc_ids) + len(el.timer_ids);
 }
 
+/// Return the notification kind as text.
 #[stable]
 pub fn loop_event_name(kind: LoopEventKind) -> string {
     match kind {
@@ -2700,11 +2739,13 @@ pub fn loop_event_name(kind: LoopEventKind) -> string {
     }
 }
 
+/// Check sources in one pass.
 #[stable]
 pub fn event_loop_poll_once(el: &mut EventLoop, token: atomic) -> LoopEvent {
     return event_loop_poll(el, token, 0);
 }
 
+/// Poll with a timeout and cancellation token.
 #[stable]
 pub fn event_loop_poll(el: &mut EventLoop, token: atomic, timeout_ms: i64) -> LoopEvent {
     var budget = timeout_ms;
@@ -3350,14 +3391,17 @@ pub fn decode_content(text: &string, encoding: &string) -> string {
     return slice(text, 0, len(text));
 }
 
+/// Pair an IPv4 address with a port.
 pub fn socket_new(ip: Ipv4Addr, port: i64) -> SocketAddrV4 {
     return SocketAddrV4 { ip: ip, port: port };
 }
 
+/// Extract the port number.
 pub fn socket_port(s: SocketAddrV4) -> i64 {
     return s.port;
 }
 
+/// Check for ports 1 through 1023 inclusive.
 pub fn socket_is_privileged(s: SocketAddrV4) -> bool {
     return s.port > 0 && s.port < 1024;
 }

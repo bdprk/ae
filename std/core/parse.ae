@@ -108,11 +108,13 @@ pub fn parse_float_or(text: &string, fallback: f64) -> f64 {
     }
 }
 
+/// Recognize slash and backslash bytes.
 pub fn path_is_separator(c: i64) -> bool {
     // '/' is 47, '\\' is 92
     return c == 47 || c == 92;
 }
 
+/// Locate the last directory separator.
 pub fn path_find_last_separator(arr: &[i64; 8], count: i64) -> i64 {
     var i = count - 1;
     while i >= 0 {
@@ -124,6 +126,7 @@ pub fn path_find_last_separator(arr: &[i64; 8], count: i64) -> i64 {
     return -1;
 }
 
+/// Search backwards for an extension delimiter.
 pub fn path_find_extension_dot(arr: &[i64; 8], count: i64) -> i64 {
     // '.' is 46
     var i = count - 1;
@@ -139,10 +142,12 @@ pub fn path_find_extension_dot(arr: &[i64; 8], count: i64) -> i64 {
     return -1;
 }
 
+/// Test for a directory separator byte.
 pub fn path_is_sep(b: i64) -> bool {
     return b == 47 || b == 92; // '/' or '\\'
 }
 
+/// Check that the dot is neither leading nor trailing.
 pub fn path_has_extension(total_len: i64, dot_pos: i64) -> bool {
     return dot_pos > 0 && dot_pos < total_len - 1;
 }
@@ -283,6 +288,7 @@ fn match_here(pat: &vec[i64], pi: i64, txt: &vec[i64], ti: i64) -> i64 {
 }
 
 // True when `pattern` matches anywhere in `text`.
+/// Test text against a pattern.
 pub fn is_match(pattern: &string, text: &string) -> bool {
     let found = find_match(pattern, text);
     match found {
@@ -292,6 +298,7 @@ pub fn is_match(pattern: &string, text: &string) -> bool {
 }
 
 // Byte offset of the first match, or Err("no match").
+/// Find the first matching position.
 pub fn find_match(pattern: &string, text: &string) -> IntResult {
     let pat = bytes(pattern);
     let txt = bytes(text);

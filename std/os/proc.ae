@@ -18,6 +18,7 @@
 use "sync.ae";
 use "../core/time.ae";
 
+/// Child process handle.
 pub struct Child {
     handle: i64,
 }
@@ -81,6 +82,7 @@ impl Drop for Child {
     }
 }
 
+/// Captured process output and exit information.
 pub struct ProcOutput {
     stdout: string,
     stderr: string,
@@ -89,10 +91,12 @@ pub struct ProcOutput {
     cancelled: bool,
 }
 
+/// Pseudo-terminal handle.
 pub struct Pty {
     handle: i64,
 }
 
+/// Read and write state of a pipe.
 pub enum PipeChannelState {
     Open,
     Broken,
@@ -260,6 +264,7 @@ pub fn launch_plain(program: &string) -> CommandResult {
     return run_command(program, empty);
 }
 
+/// Test whether the pipe allows writes.
 pub fn pipe_state_can_write(s: PipeChannelState) -> bool {
     var r = false;
     match s {
@@ -270,6 +275,7 @@ pub fn pipe_state_can_write(s: PipeChannelState) -> bool {
     return r;
 }
 
+/// Test whether the pipe allows reads.
 pub fn pipe_state_can_read(s: PipeChannelState) -> bool {
     var r = false;
     match s {

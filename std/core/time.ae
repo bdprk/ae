@@ -16,16 +16,19 @@ pub struct Duration {
     nanos: i64,
 }
 
+/// Retry delay, multiplier and upper bound.
 pub struct BackoffPolicy {
     current_ms: i64,
     max_ms: i64,
     factor: i64,
 }
 
+/// Monotonic millisecond reading.
 pub struct MonotonicInstant {
     ticks_ms: i64,
 }
 
+/// Token capacity and current balance.
 pub struct BucketState {
     capacity: i64,
     tokens: i64,
@@ -115,10 +118,12 @@ pub fn duration_sub(a: Duration, b: Duration) -> Duration {
     return duration_normalized(a.secs - b.secs, a.nanos - b.nanos);
 }
 
+/// Initialize a retry policy.
 pub fn backoff_new(init_ms: i64, max_ms: i64) -> BackoffPolicy {
     return BackoffPolicy { current_ms: init_ms, max_ms: max_ms, factor: 2 };
 }
 
+/// Multiply the delay up to the configured limit.
 pub fn backoff_next(p: BackoffPolicy) -> BackoffPolicy {
     var next_ms = p.current_ms * p.factor;
     if next_ms > p.max_ms {
@@ -127,18 +132,22 @@ pub fn backoff_next(p: BackoffPolicy) -> BackoffPolicy {
     return BackoffPolicy { current_ms: next_ms, max_ms: p.max_ms, factor: p.factor };
 }
 
+/// Read the current delay in milliseconds.
 pub fn backoff_delay_ms(p: BackoffPolicy) -> i64 {
     return p.current_ms;
 }
 
+/// Wrap a millisecond reading.
 pub fn monotonic_instant_from_ms(ms: i64) -> MonotonicInstant {
     return MonotonicInstant { ticks_ms: ms };
 }
 
+/// Extract the millisecond reading.
 pub fn monotonic_instant_ticks(inst: MonotonicInstant) -> i64 {
     return inst.ticks_ms;
 }
 
+/// Measure nonnegative elapsed milliseconds.
 pub fn monotonic_instant_elapsed(start: MonotonicInstant, now: MonotonicInstant) -> i64 {
     if now.ticks_ms >= start.ticks_ms {
         return now.ticks_ms - start.ticks_ms;
@@ -146,19 +155,23 @@ pub fn monotonic_instant_elapsed(start: MonotonicInstant, now: MonotonicInstant)
     return 0;
 }
 
+/// Test whether the interval has elapsed.
 pub fn monotonic_instant_has_elapsed(start: MonotonicInstant, now: MonotonicInstant, timeout_ms: i64) -> bool {
     let diff = monotonic_instant_elapsed(start, now);
     return diff >= timeout_ms;
 }
 
+/// Initialize a token bucket.
 pub fn bucket_state_new(cap: i64) -> BucketState {
     return BucketState { capacity: cap, tokens: cap };
 }
 
+/// Check whether the balance covers the request.
 pub fn bucket_has_tokens(b: BucketState, needed: i64) -> bool {
     return b.tokens >= needed;
 }
 
+/// Subtract tokens without checking the balance.
 pub fn bucket_consume(b: BucketState, needed: i64) -> BucketState {
     let rem = b.tokens - needed;
     return BucketState { capacity: b.capacity, tokens: rem };

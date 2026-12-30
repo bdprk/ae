@@ -58,6 +58,7 @@ pub struct Once {
     lock: mutex,
 }
 
+/// Outcome of a cancellable wait.
 #[derive(Copy)]
 pub enum CancelWait {
     Ready,
@@ -192,6 +193,7 @@ pub fn once_is_done(once: &Once) -> bool {
     return shared_get(once.done) != 0;
 }
 
+/// Describe a wait outcome.
 pub fn cancel_wait_name(state: CancelWait) -> string {
     match state {
         CancelWait::Ready => { return "ready"; }
@@ -201,18 +203,22 @@ pub fn cancel_wait_name(state: CancelWait) -> string {
     }
 }
 
+/// Create a pending atomic token.
 pub fn cancel_new() -> atomic {
     return cell_new(0);
 }
 
+/// Atomically transition from pending to cancelled.
 pub fn cancel_trigger(c: atomic) -> bool {
     return cell_cas(c, 0, 1);
 }
 
+/// Atomically transition from pending to completed.
 pub fn cancel_complete(c: atomic) -> bool {
     return cell_cas(c, 0, 2);
 }
 
+/// Check whether cancellation won the race.
 pub fn cancel_is_set(c: atomic) -> bool {
     return cell_load(c) == 1;
 }
@@ -253,15 +259,19 @@ pub fn arc_get_f64(value: shared[f64]) -> f64 {
     return shared_get(value);
 }
 
+/// Runtime primitive exposing double bits.
 pub extern "C" fn ae_f64_bits(value: f64) -> i64;
+/// Runtime primitive interpreting bits as a double.
 pub extern "C" fn ae_bits_f64(bits: i64) -> f64;
 
+/// Reinterpret a double as integer bits.
 pub fn f64_to_bits(value: f64) -> i64 {
     unsafe {
         return ae_f64_bits(value);
     }
 }
 
+/// Reconstruct a double from its bit pattern.
 pub fn bits_to_f64(bits: i64) -> f64 {
     unsafe {
         return ae_bits_f64(bits);

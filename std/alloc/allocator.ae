@@ -31,14 +31,17 @@ pub struct SystemAllocator {
     tag: i64,
 }
 
+/// Reset a value to its initial state.
 pub trait Reset {
     fn reset(x: T) -> T;
 }
 
+/// Render a value as text.
 pub trait Display {
     fn display(x: T) -> string;
 }
 
+/// Allocation size, alignment and usage metadata.
 pub struct AllocHeader {
     size: i64,
     alignment: i64,
@@ -101,24 +104,31 @@ pub fn allocator_deallocate[T: Allocator](alloc: T, block: *mut i64) -> () {
     deallocate(alloc, block);
 }
 
+/// Record the size and alignment of an occupied block.
 pub fn alloc_header_create(size: i64, align: i64) -> AllocHeader {
     return AllocHeader { size: size, alignment: align, is_used: true };
 }
 
+/// Test divisibility by a nonzero alignment.
 pub fn alloc_is_aligned(addr: i64, align: i64) -> bool {
     return addr % align == 0;
 }
 
+/// Read the payload size in bytes.
 pub fn alloc_payload_size(header: AllocHeader) -> i64 {
     return header.size;
 }
 
+/// Allocate a runtime block.
 pub extern "C" fn ae_std_alloc(size: i64, line: i64, column: i64) -> *mut i64;
+/// Free a block from ae_std_alloc.
 pub extern "C" fn ae_std_free(block: *mut i64) -> *mut i64;
 // The language-visible `Allocator` surface needs the requested alignment
 // honored (SA-5). The aligned pair stores its base pointer in a header, so
 // the matching free is portable and does not mix with `ae_std_free`.
+/// Allocate a block with explicit alignment.
 pub extern "C" fn ae_std_alloc_aligned(size: i64, align: i64, line: i64, column: i64) -> *mut i64;
+/// Free a block from ae_std_alloc_aligned.
 pub extern "C" fn ae_std_free_aligned(block: *mut i64) -> *mut i64;
 impl Reset for i64 {
     fn reset(x: i64) -> i64 {

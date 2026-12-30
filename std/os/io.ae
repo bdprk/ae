@@ -80,6 +80,7 @@ pub struct ByteReader {
 }
 
 // States: 0 pending, 1 completed, 2 cancelled.
+/// Simulated I/O with retained request buffers.
 pub struct FakeIo {
     ids: vec,
     states: vec,
@@ -157,6 +158,7 @@ pub struct BufWriter {
     buffer: string,
 }
 
+/// File-backed byte reader.
 #[stable]
 pub struct FileByteReader {
     path: string,
@@ -712,6 +714,7 @@ pub fn file_reader_try_read(reader: &mut FileByteReader, max_bytes: i64) -> Byte
 }
 
 impl FakeIo {
+    /// Create a simulator with no requests.
     pub fn new() -> FakeIo {
         return FakeIo {
             ids: vec[],
@@ -733,6 +736,7 @@ impl FakeIo {
     }
     // Accept a write of `payload`; the bytes are copied and retained until the
     // operation completes and is released.
+    /// Retain a payload and return its request ID.
     pub fn submit(&mut self, payload: &string) -> i64 {
         let id = self.next_id;
         self.next_id += 1;
@@ -747,6 +751,7 @@ impl FakeIo {
     // was pending and is now complete, 0 when it had been cancelled (a late
     // completion: the retained buffer is released and counted), and -1 for an
     // unknown id.
+    /// Record a write result or late completion.
     pub fn complete(&mut self, id: i64, written: i64) -> i64 {
         let at = self.index_of(id);
         if at < 0 { return -1; }
@@ -766,6 +771,7 @@ impl FakeIo {
     // publishes the cancellation's final completion, exactly like a real
     // kernel: the memory belongs to the submission until the driver says it is
     // done with it.
+    /// Try to cancel a request by ID.
     pub fn cancel(&mut self, id: i64) -> bool {
         let at = self.index_of(id);
         if at < 0 { return false; }
@@ -782,12 +788,14 @@ impl FakeIo {
         self.buffers[at] = "";
         return true;
     }
+    /// Try to release a retained buffer.
     pub fn release(&mut self, id: i64) -> bool {
         let at = self.index_of(id);
         if at < 0 { return false; }
         return self.release_at(at);
     }
     // Bytes still retained by the adapter (the retention oracle).
+    /// Count retained payload bytes.
     pub fn retained_bytes(&self) -> i64 {
         var total = 0;
         var i = 0;
@@ -800,6 +808,7 @@ impl FakeIo {
         return total;
     }
     // Number of operations in each state.
+    /// Count requests in a given state.
     pub fn count_in(&self, state: i64) -> i64 {
         var total = 0;
         var i = 0;
@@ -809,16 +818,20 @@ impl FakeIo {
         }
         return total;
     }
+    /// Count outstanding requests.
     pub fn pending(&self) -> i64 {
         return self.count_in(0);
     }
+    /// Count completed requests.
     pub fn completed(&self) -> i64 {
         return self.count_in(1);
     }
+    /// Count cancelled requests.
     pub fn cancelled(&self) -> i64 {
         return self.count_in(2);
     }
     // How many completions arrived after their cancellation.
+    /// Count late completions.
     pub fn late_completions(&self) -> i64 {
         var total = 0;
         var i = 0;
@@ -828,6 +841,7 @@ impl FakeIo {
         }
         return total;
     }
+    /// Read the request state or -1 for an unknown ID.
     pub fn state_of(&self, id: i64) -> i64 {
         let at = self.index_of(id);
         if at < 0 { return -1; }

@@ -15,22 +15,26 @@
 // The compiler's exec_* intrinsic remains the scheduler primitive.
 // Work-stealing worker pool behind the std task surface (B7/P2.6).
 
+/// Deadline with a shared cancellation flag.
 pub struct Timer {
     deadline: i64,
     cancelled: atomic,
 }
 
+/// Schedule a deadline relative to the clock reading.
 pub fn timer_new(now: i64, delay: i64) -> Timer {
     var d = delay;
     if d < 0 { d = 0; }
     return Timer { deadline: now + d, cancelled: cell_new(0) };
 }
 
+/// Test whether an uncancelled deadline has arrived.
 pub fn timer_ready(t: &Timer, now: i64) -> bool {
     if cell_load(t.cancelled) != 0 { return false; }
     return now >= t.deadline;
 }
 
+/// Try to cancel once before the deadline.
 pub fn timer_cancel(t: &Timer, now: i64) -> bool {
     if cell_load(t.cancelled) != 0 { return false; }
     if now >= t.deadline { return false; }

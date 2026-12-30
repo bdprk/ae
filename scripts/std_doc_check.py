@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # `python -I` (used by release_check.py) drops the script directory from
 # sys.path, so add it explicitly before importing the stable-module list.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from api_diff import STABLE_MODULES  # noqa: E402
+from api_diff import STABLE_MODULES, physical_path  # noqa: E402
 
 DECL = re.compile(
     r'^\s*pub\s+(?:(?:unsafe|extern\s+"C")\s+)?(fn|struct|enum|trait)\s+([A-Za-z_]\w*)'
@@ -114,8 +114,12 @@ def missing_items() -> tuple[int, list[tuple[str, int, str, str]]]:
     """Return the public-item count and the items without a doc comment."""
     total = 0
     missing: list[tuple[str, int, str, str]] = []
+    seen: set[Path] = set()
     for relative in STABLE_MODULES:
-        path = ROOT / relative
+        path = physical_path(relative)
+        if path in seen:
+            continue
+        seen.add(path)
         if not path.is_file():
             raise SystemExit(f"std-doc-check: stable module is missing: {relative}")
         text = path.read_text(encoding="utf-8")
@@ -123,7 +127,7 @@ def missing_items() -> tuple[int, list[tuple[str, int, str, str]]]:
         for line, kind, name in public_items(text):
             total += 1
             if not has_doc_comment(lines, line - 1):
-                missing.append((relative, line, kind, name))
+                missing.append((path.relative_to(ROOT).as_posix(), line, kind, name))
     return total, missing
 
 

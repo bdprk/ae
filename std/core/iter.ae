@@ -39,6 +39,7 @@ pub struct IndexedStr {
     value: string,
 }
 
+/// Frame identifier, payload length and checksum.
 pub struct WireFrameHeader {
     magic: i64,
     payload_len: i64,
@@ -54,6 +55,7 @@ pub struct RingBuffer {
     cap: i64,
 }
 
+/// Rolling window of four samples.
 pub struct WindowAccumulator4 {
     v0: i64,
     v1: i64,
@@ -62,6 +64,7 @@ pub struct WindowAccumulator4 {
     count: i64,
 }
 
+/// States governing stream readability.
 pub enum StreamState {
     Open,
     Eof,
@@ -69,6 +72,7 @@ pub enum StreamState {
     Faulted,
 }
 
+/// Byte range and final flag of a transfer.
 pub struct StreamChunk {
     offset: i64,
     size: i64,
@@ -314,6 +318,7 @@ pub fn iter_chain[T](left: Vec[T], right: Vec[T]) -> Vec[T] {
     return out;
 }
 
+/// Build a wire header.
 pub fn wire_frame_header_new(total_len: i64, csum: i64) -> WireFrameHeader {
     return WireFrameHeader {
         magic: 17767, // 'A' (65) * 256 + 'E' (69) = 16709
@@ -322,18 +327,22 @@ pub fn wire_frame_header_new(total_len: i64, csum: i64) -> WireFrameHeader {
     };
 }
 
+/// Read the frame identifier.
 pub fn wire_frame_magic(h: WireFrameHeader) -> i64 {
     return h.magic;
 }
 
+/// Read the declared payload length.
 pub fn wire_frame_len(h: WireFrameHeader) -> i64 {
     return h.payload_len;
 }
 
+/// Read the stored checksum.
 pub fn wire_frame_checksum(h: WireFrameHeader) -> i64 {
     return h.checksum;
 }
 
+/// Validate the frame identifier.
 pub fn wire_frame_is_valid_magic(h: WireFrameHeader) -> bool {
     return h.magic == 17767;
 }
@@ -416,6 +425,7 @@ pub fn ring_clear(rb: &mut RingBuffer) {
     rb.len = 0;
 }
 
+/// Start an empty sample window.
 pub fn window4_new() -> WindowAccumulator4 {
     return WindowAccumulator4 {
         v0: 0,
@@ -426,10 +436,12 @@ pub fn window4_new() -> WindowAccumulator4 {
     };
 }
 
+/// Count samples pushed.
 pub fn window4_count(w: WindowAccumulator4) -> i64 {
     return w.count;
 }
 
+/// Shift in a new sample.
 pub fn window4_push(w: WindowAccumulator4, next_val: i64) -> WindowAccumulator4 {
     let next_count = w.count + 1;
     return WindowAccumulator4 {
@@ -441,10 +453,12 @@ pub fn window4_push(w: WindowAccumulator4, next_val: i64) -> WindowAccumulator4 
     };
 }
 
+/// Sum the current window.
 pub fn window4_sum(w: WindowAccumulator4) -> i64 {
     return w.v0 + w.v1 + w.v2 + w.v3;
 }
 
+/// Return the integer mean or zero when empty.
 pub fn window4_average(w: WindowAccumulator4) -> i64 {
     if w.count == 0 {
         return 0;
@@ -456,6 +470,7 @@ pub fn window4_average(w: WindowAccumulator4) -> i64 {
     return (w.v0 + w.v1 + w.v2 + w.v3) / 4;
 }
 
+/// Check whether the stream permits reading.
 pub fn stream_is_readable(s: StreamState) -> bool {
     var r = false;
     match s {
@@ -467,6 +482,7 @@ pub fn stream_is_readable(s: StreamState) -> bool {
     return r;
 }
 
+/// Describe a chunk by offset, size and final flag.
 pub fn stream_chunk_new(offset: i64, size: i64, is_last: bool) -> StreamChunk {
     return StreamChunk {
         offset: offset,
@@ -475,18 +491,22 @@ pub fn stream_chunk_new(offset: i64, size: i64, is_last: bool) -> StreamChunk {
     };
 }
 
+/// Read the byte offset.
 pub fn stream_chunk_offset(c: StreamChunk) -> i64 {
     return c.offset;
 }
 
+/// Read the chunk length.
 pub fn stream_chunk_size(c: StreamChunk) -> i64 {
     return c.size;
 }
 
+/// Test whether this chunk ends the stream.
 pub fn stream_chunk_is_last(c: StreamChunk) -> bool {
     return c.is_last;
 }
 
+/// Advance by the current chunk length.
 pub fn stream_chunk_next(c: StreamChunk, next_size: i64, is_final: bool) -> StreamChunk {
     return StreamChunk {
         offset: c.offset + c.size,

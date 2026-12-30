@@ -176,7 +176,7 @@ def parse_member(path: Path, rel: str, family: set[str]) -> Member:
         elif current is not None:
             current.lines.append(line)
             current.idx.append(number)
-        elif not seen_item and not stripped.startswith("#[") and not in_header_done:
+        elif not seen_item and not in_header_done and not stripped.startswith(("#[", "///")):
             # The module's own leading comment block: the run of comments at the top
             # of the file. Stopping at the first blank line matters because every
             # member contributes its own comment run, and concatenating them all
@@ -189,6 +189,7 @@ def parse_member(path: Path, rel: str, family: set[str]) -> Member:
             # what keeps it off the header: a hoisted attribute ends up attached to
             # whichever declaration happens to follow the header, which is how a
             # merge made `Graph` derive `Copy` from an unrelated module.
+            in_header_done = True
             pending.append(line)
             pending_idx.append(number)
         opens = code_only(line).count("{")
