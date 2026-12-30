@@ -1,4 +1,4 @@
-use "../../std/core/ops.ae";
+use "../../std/core/num.ae";
 
 pub struct Complex {
     re: i64,

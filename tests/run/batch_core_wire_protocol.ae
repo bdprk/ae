@@ -1,6 +1,6 @@
-use "../../std/core/crc16.ae";
+use "../../std/core/crc.ae";
 use "../../std/core/varint_zigzag.ae";
-use "../../std/core/byte_tag.ae";
+use "../../std/core/bits.ae";
 use "../../std/core/chunk_wire.ae";
 
 fn main() {

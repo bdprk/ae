@@ -2,8 +2,8 @@
 // Acceptance fixture for std/core/{bump_alloc,arena_slab,arena_mark}.
 
 use "../../std/core/bump_alloc.ae";
-use "../../std/core/arena_slab.ae";
-use "../../std/core/arena_mark.ae";
+use "../../std/core/arena.ae";
+use "../../std/core/arena.ae";
 
 fn main() {
     // 1. BumpAlloc: aligned allocations, OOM guard, reset, and high watermark

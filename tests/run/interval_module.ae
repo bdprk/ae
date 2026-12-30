@@ -1,6 +1,6 @@
 // tests/run/interval_module.ae
 // Acceptance test for std/core/interval.ae across pure, --legacy, and interp.
-use "../../std/core/interval.ae";
+use "../../std/core/collections.ae";
 
 fn bool_str(b: bool) -> string {
     if b {

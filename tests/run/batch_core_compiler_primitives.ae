@@ -1,6 +1,6 @@
-use "../../std/core/murmur3.ae";
-use "../../std/core/char_predicate.ae";
-use "../../std/core/arena_mark.ae";
+use "../../std/core/hash.ae";
+use "../../std/core/text.ae";
+use "../../std/core/arena.ae";
 use "../../std/core/simd_compare.ae";
 
 fn main() {

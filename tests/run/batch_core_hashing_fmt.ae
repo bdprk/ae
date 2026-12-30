@@ -1,7 +1,7 @@
-use "../../std/core/fnv1a.ae";
+use "../../std/core/hash.ae";
 use "../../selfhost/compiler/line_indexer.ae";
-use "../../std/core/int_formatter.ae";
-use "../../std/core/crc8.ae";
+use "../../std/core/num.ae";
+use "../../std/core/crc.ae";
 
 fn main() {
     let h0 = fnv1a_init();

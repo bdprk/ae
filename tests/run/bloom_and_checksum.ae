@@ -1,9 +1,9 @@
 // tests/run/bloom_and_checksum.ae
 // Acceptance fixture for std/core/{bloom,checksum,crc16}.
 
-use "../../std/core/bloom.ae";
-use "../../std/core/checksum.ae";
-use "../../std/core/crc16.ae";
+use "../../std/core/hash.ae";
+use "../../std/core/crc.ae";
+use "../../std/core/crc.ae";
 
 fn main() {
     // 1. BloomFilter64: empty, set/check, idempotence, and out-of-range edges

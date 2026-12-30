@@ -1,4 +1,4 @@
-use "../../std/core/char_escape.ae";
+use "../../std/core/text.ae";
 use "../../selfhost/compiler/literal_num.ae";
 use "../../selfhost/compiler/keyword_matcher.ae";
 use "../../selfhost/compiler/operator_kind.ae";

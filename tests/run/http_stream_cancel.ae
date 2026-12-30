@@ -1,5 +1,5 @@
 use "std/net/tcp.ae";
-use "std/net/http_stream.ae";
+use "std/net/http.ae";
 use "std/std/http.ae";
 use "std/std/sync/cancel.ae";
 

@@ -1,4 +1,4 @@
-use "../../std/core/cmp.ae";
+use "../../std/core/num.ae";
 
 pub struct Size {
     w: i64,

@@ -1,6 +1,6 @@
 // tests/run/matrix_module.ae
 // Acceptance test for std/core/matrix.ae across pure, --legacy, and interp.
-use "../../std/core/matrix.ae";
+use "../../std/core/collections.ae";
 
 fn opt_i64_str(v: Option[i64]) -> string {
     match v {

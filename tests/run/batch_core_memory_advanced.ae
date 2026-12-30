@@ -1,6 +1,6 @@
-use "../../std/core/arena_layout.ae";
+use "../../std/core/arena.ae";
 use "../../std/core/slot_map.ae";
-use "../../std/core/escape.ae";
+use "../../std/core/text.ae";
 use "../../std/core/simd_lane.ae";
 
 fn main() {

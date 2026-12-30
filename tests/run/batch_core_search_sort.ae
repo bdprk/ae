@@ -1,5 +1,5 @@
-use "../../std/core/search.ae";
-use "../../std/core/sort.ae";
+use "../../std/core/collections.ae";
+use "../../std/core/collections.ae";
 use "../../selfhost/compiler/span.ae";
 use "../../std/core/utf8.ae";
 

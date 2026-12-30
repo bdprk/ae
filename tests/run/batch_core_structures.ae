@@ -1,7 +1,7 @@
-use "../../std/core/stack.ae";
-use "../../std/core/queue.ae";
-use "../../std/core/probe.ae";
-use "../../std/core/strview.ae";
+use "../../std/core/collections.ae";
+use "../../std/core/collections.ae";
+use "../../std/core/hash.ae";
+use "../../std/core/text.ae";
 
 fn main() {
     let s0 = stack8_new();

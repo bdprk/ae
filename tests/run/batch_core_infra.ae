@@ -1,5 +1,5 @@
 use "../../std/core/version.ae";
-use "../../std/core/priority.ae";
+use "../../std/core/collections.ae";
 use "../../std/core/metric.ae";
 use "../../std/core/throttle.ae";
 

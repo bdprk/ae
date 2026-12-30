@@ -1,6 +1,6 @@
-use "../../std/core/arena_slab.ae";
+use "../../std/core/arena.ae";
 use "../../std/core/simd_shuffle.ae";
-use "../../std/core/hex_printer.ae";
+use "../../std/core/text.ae";
 use "../../std/core/alignment_mask.ae";
 
 fn main() {

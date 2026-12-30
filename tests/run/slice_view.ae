@@ -1,4 +1,4 @@
-use "../../std/core/slice.ae";
+use "../../std/core/collections.ae";
 
 fn check_view[T](s: SliceView[T]) -> bool {
     let l = slice_len[T](s);

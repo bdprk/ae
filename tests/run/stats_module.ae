@@ -1,6 +1,6 @@
 // tests/run/stats_module.ae
 // Acceptance test for std/core/stats.ae across pure, --legacy, and --interp.
-use "../../std/core/stats.ae";
+use "../../std/core/num.ae";
 
 fn print_stats(label: &string, values: &Vec[f64]) {
     print(

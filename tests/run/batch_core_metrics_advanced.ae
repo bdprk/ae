@@ -1,6 +1,6 @@
 use "../../std/core/sliding_window.ae";
-use "../../std/core/exponential_decay.ae";
-use "../../std/core/ascii_table.ae";
+use "../../std/core/num.ae";
+use "../../std/core/text.ae";
 use "../../std/core/radix.ae";
 
 fn main() {

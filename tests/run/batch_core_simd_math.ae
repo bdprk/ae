@@ -1,7 +1,7 @@
 use "../../std/core/simd_dot.ae";
-use "../../std/core/clz_ctz.ae";
-use "../../std/core/wrapping_math.ae";
-use "../../std/core/percentile.ae";
+use "../../std/core/bits.ae";
+use "../../std/core/num.ae";
+use "../../std/core/num.ae";
 
 fn main() {
     let a = lane4_vec_new(1, 2, 3, 4);

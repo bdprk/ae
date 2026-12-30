@@ -1,6 +1,6 @@
 // tests/run/trie_module.ae
 // Acceptance test for std/core/trie.ae across pure, --legacy, and interp.
-use "../../std/core/trie.ae";
+use "../../std/core/collections.ae";
 
 fn bool_str(b: bool) -> string {
     if b { return "true"; }

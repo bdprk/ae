@@ -1,5 +1,5 @@
 // covers: R:generics.struct-instantiation
-use "../../std/alloc/vector.ae";
+use "../../std/alloc/containers.ae";
 
 fn main() {
     var v: Vector[i64] = Vector[i64]::new();

@@ -1,7 +1,7 @@
-use "../../std/core/arena_freelist.ae";
-use "../../std/core/arena_budget.ae";
-use "../../std/core/arena_recycle.ae";
-use "../../std/core/arena_guard.ae";
+use "../../std/core/arena.ae";
+use "../../std/core/arena.ae";
+use "../../std/core/arena.ae";
+use "../../std/core/arena.ae";
 
 fn main() {
     let fl0 = free_list_node_new(100, 256);

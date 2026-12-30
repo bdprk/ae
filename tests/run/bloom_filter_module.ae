@@ -1,6 +1,6 @@
 // tests/run/bloom_filter_module.ae
 // Acceptance test for std/core/bloom_filter.ae across pure, --legacy, and interp.
-use "../../std/core/bloom_filter.ae";
+use "../../std/core/hash.ae";
 
 fn bool_str(b: bool) -> string {
     if b {

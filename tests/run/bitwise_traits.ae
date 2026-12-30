@@ -1,4 +1,4 @@
-use "../../std/core/bitwise.ae";
+use "../../std/core/bits.ae";
 
 pub struct Flags {
     bits: bool,

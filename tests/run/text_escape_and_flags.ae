@@ -1,8 +1,8 @@
 // tests/run/text_escape_and_flags.ae
 // Acceptance fixture for std/core/{escape,char_escape,flags}.
 
-use "../../std/core/escape.ae";
-use "../../std/core/char_escape.ae";
+use "../../std/core/text.ae";
+use "../../std/core/text.ae";
 use "../../std/core/flags.ae";
 
 fn main() {

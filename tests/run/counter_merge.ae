@@ -1,4 +1,4 @@
-use "../../std/alloc/map.ae";
+use "../../std/alloc/containers.ae";
 
 fn main() {
     var a = Counter::new();

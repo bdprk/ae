@@ -1,7 +1,7 @@
 use "../../std/core/cell.ae";
 use "../../std/core/atomic.ae";
 use "../../std/core/endian.ae";
-use "../../std/core/ascii.ae";
+use "../../std/core/text.ae";
 
 fn main() {
     let c = cell_new[i64](100);

@@ -1,9 +1,9 @@
 // tests/run/math_and_fixed_point.ae
 // Acceptance fixture for std/core/{fixed_point,clz_ctz,exponential_decay}.
 
-use "../../std/core/fixed_point.ae";
-use "../../std/core/clz_ctz.ae";
-use "../../std/core/exponential_decay.ae";
+use "../../std/core/num.ae";
+use "../../std/core/bits.ae";
+use "../../std/core/num.ae";
 
 fn main() {
     // 1. Fixed16: integer conversions, arithmetic, fractional and negative cases

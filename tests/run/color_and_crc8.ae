@@ -2,8 +2,8 @@
 // Acceptance fixture for std/core/{color,crc8,bit_reader}.
 
 use "../../std/core/color.ae";
-use "../../std/core/crc8.ae";
-use "../../std/core/bit_reader.ae";
+use "../../std/core/crc.ae";
+use "../../std/core/bits.ae";
 
 fn main() {
     // 1. ColorRgba: RGB construction and opacity predicate

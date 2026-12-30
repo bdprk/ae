@@ -1,6 +1,6 @@
 // tests/run/bitset_module.ae
 // Acceptance test for std/core/bitset.ae across pure, --legacy, and interp.
-use "../../std/core/bitset.ae";
+use "../../std/core/bits.ae";
 
 fn bool_str(b: bool) -> string {
     if b {

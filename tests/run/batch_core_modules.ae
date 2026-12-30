@@ -1,7 +1,7 @@
 use "../../std/core/buffer.ae";
-use "../../std/core/math.ae";
+use "../../std/core/num.ae";
 use "../../std/core/log.ae";
-use "../../std/core/list.ae";
+use "../../std/core/collections.ae";
 
 fn main() {
     let buf1 = buffer_create(1024);

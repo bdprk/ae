@@ -1,6 +1,6 @@
 // tests/run/segment_tree_module.ae
 // Acceptance test for std/core/segment_tree.ae across pure, --legacy, and interp.
-use "../../std/core/segment_tree.ae";
+use "../../std/core/collections.ae";
 
 fn main() {
     var empty = segtree_new(0);

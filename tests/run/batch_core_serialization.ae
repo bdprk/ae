@@ -1,7 +1,7 @@
 use "../../std/core/varint.ae";
-use "../../std/core/bloom.ae";
-use "../../std/core/endian_safe.ae";
-use "../../std/core/saturating.ae";
+use "../../std/core/hash.ae";
+use "../../std/core/endian.ae";
+use "../../std/core/num.ae";
 
 fn main() {
     assert(varint_encoded_len_u64(0) == 1);

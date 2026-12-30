@@ -4,7 +4,7 @@
 // a generic body (the `bitwise_traits.ae` calling convention), so each is
 // exercised through one generic function.
 
-use "../../std/core/bitwise.ae";
+use "../../std/core/bits.ae";
 
 fn and_of[T: BitAnd](a: T, b: T) -> T {
     return bit_and(a, b);

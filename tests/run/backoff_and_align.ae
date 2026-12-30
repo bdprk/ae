@@ -2,7 +2,7 @@
 // Acceptance fixture for std/core/{backoff,cow_state,alignment_mask}.
 
 use "../../std/core/backoff.ae";
-use "../../std/core/cow_state.ae";
+use "../../std/core/cell.ae";
 use "../../std/core/alignment_mask.ae";
 
 fn main() {

@@ -1,7 +1,7 @@
 use "../../std/alloc/heap.ae";
 use "../../std/core/arena.ae";
-use "../../std/core/ref.ae";
-use "../../std/core/order.ae";
+use "../../std/core/cell.ae";
+use "../../std/core/num.ae";
 
 fn main() {
     let h = alloc_header_create(256, 16);

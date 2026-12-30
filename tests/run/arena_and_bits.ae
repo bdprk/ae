@@ -2,10 +2,10 @@
 // Acceptance fixture for std/core/{arena,arena_budget,bitwise,endian,endian_safe}.
 
 use "../../std/core/arena.ae";
-use "../../std/core/arena_budget.ae";
-use "../../std/core/bitwise.ae";
+use "../../std/core/arena.ae";
+use "../../std/core/bits.ae";
 use "../../std/core/endian.ae";
-use "../../std/core/endian_safe.ae";
+use "../../std/core/endian.ae";
 
 fn and_of[T: BitAnd](a: T, b: T) -> T {
     return bit_and(a, b);

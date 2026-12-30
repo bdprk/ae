@@ -1,6 +1,6 @@
 // tests/run/counter_top.ae
 // Counter::top(n): the n most frequent words, highest count first.
-use "../../std/alloc/map.ae";
+use "../../std/alloc/containers.ae";
 
 fn main() {
     var c = Counter::new();

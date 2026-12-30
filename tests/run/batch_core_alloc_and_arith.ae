@@ -3,8 +3,8 @@
 
 use "../../std/core/bump_alloc.ae";
 use "../../std/core/pool_alloc.ae";
-use "../../std/core/bit_reader.ae";
-use "../../std/core/fixed_point.ae";
+use "../../std/core/bits.ae";
+use "../../std/core/num.ae";
 
 fn main() {
     print("--- batch_core_alloc_and_arith test start ---");

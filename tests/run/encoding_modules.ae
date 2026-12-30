@@ -1,7 +1,7 @@
 // tests/run/encoding_modules.ae
 // Focused coverage for std/core/base64.ae, std/core/fnv1a.ae, and std/core/crc.ae (SA-12).
-use "../../std/core/base64.ae";
-use "../../std/core/fnv1a.ae";
+use "../../std/core/text.ae";
+use "../../std/core/hash.ae";
 use "../../std/core/crc.ae";
 
 fn main() {

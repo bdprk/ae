@@ -1,4 +1,4 @@
-use "../../std/core/convert.ae";
+use "../../std/core/num.ae";
 
 pub struct Counter {
     ticks: i64,

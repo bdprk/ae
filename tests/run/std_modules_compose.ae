@@ -1,6 +1,6 @@
 // Modules whose private byte helpers used to share top-level names.
 use "../../std/core/fmt.ae";
-use "../../std/core/rational.ae";
+use "../../std/core/num.ae";
 use "../../std/core/ini.ae";
 use "../../std/core/toml.ae";
 use "../../std/core/json.ae";

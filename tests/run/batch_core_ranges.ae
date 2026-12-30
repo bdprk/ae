@@ -1,7 +1,7 @@
 use "../../std/core/cursor.ae";
 use "../../std/core/counter.ae";
-use "../../std/core/hash_combine.ae";
-use "../../std/core/interval.ae";
+use "../../std/core/hash.ae";
+use "../../std/core/collections.ae";
 
 fn main() {
     let c0 = cursor_new(100);

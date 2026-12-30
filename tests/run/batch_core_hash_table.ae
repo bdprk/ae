@@ -1,7 +1,7 @@
-use "../../std/core/hash_chain.ae";
-use "../../std/core/load_factor.ae";
-use "../../std/core/hash_tombstone.ae";
-use "../../std/core/hash_mask.ae";
+use "../../std/core/hash.ae";
+use "../../std/core/hash.ae";
+use "../../std/core/hash.ae";
+use "../../std/core/hash.ae";
 
 fn main() {
     let s0 = hash_chain_slot_new(12345);

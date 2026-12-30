@@ -2,9 +2,9 @@
 // Acceptance fixture for std/core/{timefmt,ascii,ascii_case,ascii_table}.
 
 use "../../std/core/timefmt.ae";
-use "../../std/core/ascii.ae";
-use "../../std/core/ascii_case.ae";
-use "../../std/core/ascii_table.ae";
+use "../../std/core/text.ae";
+use "../../std/core/text.ae";
+use "../../std/core/text.ae";
 
 fn main() {
     // 1. timefmt: epoch, leap day, negative timestamps, and durations

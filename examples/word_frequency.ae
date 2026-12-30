@@ -3,7 +3,7 @@
 // then rank the three most frequent ones. The program exercises the container
 // surface end to end: file I/O, vec[string] iteration, the map Counter,
 // sorting and the selection-sort `top` primitive.
-use "../std/alloc/map.ae";
+use "../std/alloc/containers.ae";
 
 fn main() {
     let path = "ae_word_freq_poem.txt";

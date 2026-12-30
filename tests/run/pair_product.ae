@@ -1,5 +1,5 @@
 // covers: R:expressions.literals
-use "../../std/core/tuple.ae";
+use "../../std/core/collections.ae";
 
 fn main() {
     let p = make_pair[i64, bool](42, true);
