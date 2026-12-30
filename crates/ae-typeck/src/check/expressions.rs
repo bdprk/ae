@@ -1,6 +1,25 @@
 use super::*;
 
 impl Checker<'_> {
+    pub(super) fn vector_value(
+        &mut self,
+        item: &Expr,
+        expected: Option<TyId>,
+    ) -> Result<ThirExpr, String> {
+        if expected.is_some_and(|id| self.ctx.kind(id) != T::Str) {
+            return self.expr_with_expected(item, expected);
+        }
+        let value = self.expr(item)?;
+        if self.string_view(value.ty) {
+            let span = value.span.clone();
+            return Ok(self.copy_text(value, &span));
+        }
+        if let Some(ty) = expected {
+            self.expect(ty, &value)?;
+        }
+        Ok(value)
+    }
+
     pub(super) fn expr(&mut self, e: &Expr) -> Result<ThirExpr, String> {
         self.expr_with_expected(e, None)
     }
@@ -39,15 +58,20 @@ impl Checker<'_> {
             }
             V::Struct(target, fields) => self.record(target, fields, expected)?,
             V::Vector(items) => {
+                if items.len() > 65536 {
+                    return Err("vector literal exceeds 65536 elements".into());
+                }
                 let mut element = expected.and_then(|t| self.ctx.vector_element(t));
                 let mut args = Vec::with_capacity(items.len());
                 for item in items {
-                    let value = self.expr_with_expected(item, element)?;
+                    let value = self.vector_value(item, element)?;
                     element = Some(value.ty);
                     args.push(value);
                 }
-                let element = element.ok_or("cannot infer element type of an empty vector")?;
-                if matches!(self.ctx.kind(element), T::Ref(..) | T::Unit) {
+                let element = element.unwrap_or_else(|| self.ctx.intern(T::Int(IntTy::I64)));
+                if matches!(self.ctx.kind(element), T::Ref(..) | T::Unit)
+                    || self.instances.records.variants.contains_key(&element)
+                {
                     return Err("vector elements must be storable values".into());
                 }
                 let ty = self.ctx.mk_vector(element);
@@ -78,10 +102,22 @@ impl Checker<'_> {
                 let index = Box::new(self.expr(index)?);
                 let integer = self.ctx.intern(T::Int(IntTy::I64));
                 self.expect(integer, &index)?;
-                if let Some(element) = self.ctx.vector_element(base.ty) {
-                    if scalar(self.ctx.kind(element)).is_none() {
-                        return Err("indexing an owned vector element requires a view".into());
-                    }
+                if let Some(element) = self.readable_vector_element(base.ty) {
+                    let element = if scalar(self.ctx.kind(element)).is_some() {
+                        element
+                    } else if self.ctx.kind(element) == T::Str
+                        || self.ctx.vector_element(element).is_some()
+                        || self.instances.records.layouts.contains_key(&element)
+                    {
+                        if !matches!(base.kind, K::Local(_) | K::Field { .. } | K::Deref(_))
+                            && !matches!(self.ctx.kind(base.ty), T::Ref(..))
+                        {
+                            return Err("an element view needs a named vector owner".into());
+                        }
+                        self.ctx.mk_ref(ae_ty::TyMut::Not, element)
+                    } else {
+                        return Err("unsupported vector element view".into());
+                    };
                     (
                         element,
                         self.runtime_call("vec_index", vec![*base, *index], element, &span),

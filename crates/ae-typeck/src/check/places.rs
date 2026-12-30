@@ -22,6 +22,14 @@ impl Checker<'_> {
         matches!(self.ctx.kind(ty), T::Ref(TyMut::Not, inner) if self.ctx.kind(inner) == T::Str)
     }
 
+    pub(super) fn readable_vector_element(&self, ty: TyId) -> Option<TyId> {
+        let base = match self.ctx.kind(ty) {
+            T::Ref(TyMut::Not, inner) => inner,
+            _ => ty,
+        };
+        self.ctx.vector_element(base)
+    }
+
     pub(super) fn string_like(&self, ty: TyId) -> bool {
         self.ctx.kind(ty) == T::Str || self.string_view(ty)
     }
@@ -71,7 +79,9 @@ impl Checker<'_> {
             return Ok(self.as_string_view(target));
         }
         let target = self.deref(target);
-        if !self.instances.records.layouts.contains_key(&target.ty) {
+        if !self.instances.records.layouts.contains_key(&target.ty)
+            && !(mode == TyMut::Not && self.ctx.vector_element(target.ty).is_some())
+        {
             return Err("expected a struct place".into());
         }
         if mode == TyMut::Mut && !self.writable(&target) {

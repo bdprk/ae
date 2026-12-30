@@ -1101,8 +1101,85 @@ fn owned_vectors_push_borrows_the_target_and_moves_the_value() {
 }
 
 #[test]
-fn owned_vectors_reject_ambiguous_or_inconsistent_elements() {
-    for expr in ["vec[]", "vec[1, true]", "vec[false, 2]", "vec[1][true]"] {
+fn owned_vectors_shared_parameters_preserve_the_caller() {
+    let bodies = compile(
+        r#"
+        fn total(data: &Vec[i64]) -> i64 {
+            var sum = 0;
+            var i = 0;
+            while i < len(data) {
+                sum += data[i];
+                i += 1;
+            }
+            return sum;
+        }
+        fn main() {
+            var data = vec[2, 3];
+            print(total(&data));
+            push(data, 7);
+            print(total(&data));
+        }
+    "#,
+    );
+    verify_main_output("vector_borrow", &bodies, "5\n12\n");
+    let bad = "fn mutate(v: &Vec[i64]) { push(v, 3); }";
+    assert!(compile_owned_source("bad.ae", bad, None).is_err());
+}
+
+#[test]
+fn owned_vectors_borrow_indexed_elements_and_keep_their_owner_live() {
+    let bodies = compile(
+        r#"
+        fn size[T](items: &Vec[T]) -> i64 { return len(items); }
+        fn main() {
+            let data = split("blue:red", ":");
+            print(data[1]);
+            print(size(&data));
+            let rows = lines("a\nb\n");
+            print(rows[0]);
+            let raw = bytes("Hi");
+            print(raw[1]);
+            let nested = vec[vec[5, 7], vec[4]];
+            print(nested[0][1]);
+        }
+    "#,
+    );
+    verify_main_output("vector_views", &bodies, "red\n2\na\n105\n7\n");
+    let src = r#"fn main() {
+        var data = vec["abc"];
+        let part = data[0];
+        push(data, "next");
+        print(part);
+    }"#;
+    let err = compile_owned_source("bad.ae", src, None).unwrap_err();
+    assert!(err.contains("borrow check"), "{err}");
+}
+
+#[test]
+fn owned_vectors_default_to_i64_and_copy_string_views() {
+    let bodies = compile(
+        r#"
+        struct Item { value: i64 }
+        fn main() {
+            var values = vec[];
+            push(values, 42);
+            print(values[0]);
+            let text = "abcdef";
+            let part = slice_view(text, 1, 4);
+            var words = vec[part];
+            push(words, part);
+            print(words[1]);
+            let rows = vec[vec[Item { value: 17 }]];
+            print(rows[0][0].value);
+        }
+    "#,
+    );
+    verify_main_output("vector_defaults", &bodies, "42\nbcd\n17\n");
+}
+
+#[test]
+fn owned_vectors_reject_inconsistent_elements_and_indices() {
+    for expr in ["vec[1, true]", "vec[false, 2]", "vec[1][true]"] {
         let src = format!("fn main() {{ let bad = {expr}; }}");
         assert!(
             compile_owned_source("bad.ae", &src, None).is_err(),
@@ -1135,12 +1212,14 @@ fn owned_text_builtins_read_strings_and_views_across_backends() {
 
 #[test]
 fn owned_text_builtins_report_runtime_errors_without_panicking() {
-    for (call, expected) in [
-        (r#"repeat("a", 0 - 1)"#, "negative repeat count"),
-        (r#"repeat("ab", 9223372036854775807)"#, "string too long"),
-        (r#"replace("abc", "", "x")"#, "empty separator"),
+    for (call, column, expected) in [
+        (r#"repeat("a", 0 - 1)"#, 19, "negative repeat count"),
+        (r#"repeat("ab", 9223372036854775807)"#, 19, "string too long"),
+        (r#"len(split("abc", ""))"#, 23, "empty separator"),
+        (r#"replace("abc", "", "x")"#, 19, "empty separator"),
         (
             r#"utf8_prefix("abc", 0 - 1)"#,
+            19,
             "character index out of bounds",
         ),
     ] {
@@ -1148,7 +1227,7 @@ fn owned_text_builtins_report_runtime_errors_without_panicking() {
         let mut host = ae_mir::BuiltinHost::new(vec![]);
         let err =
             ae_mir::eval_module_with_host(&bodies, "main", &[], 1000, 20, &mut host).unwrap_err();
-        assert_eq!(err.to_string(), format!("ae:1:19: {expected}"));
+        assert_eq!(err.to_string(), format!("ae:1:{column}: {expected}"));
     }
 }
 

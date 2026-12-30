@@ -24,6 +24,21 @@ impl Checker<'_> {
         K::Call { callee, args }
     }
 
+    pub(super) fn copy_text(&mut self, value: ThirExpr, span: &Span) -> ThirExpr {
+        let view = self.as_string_view(value);
+        let ty = self.ctx.intern(T::Str);
+        let empty = ThirExpr {
+            ty,
+            span: span.clone(),
+            kind: K::LiteralStr(String::new()),
+        };
+        ThirExpr {
+            ty,
+            span: span.clone(),
+            kind: self.runtime_call("str_concat", vec![view, empty], ty, span),
+        }
+    }
+
     // These builtins only read their inputs. The result is a fresh value,
     // unlike slice_view, which keeps a loan on a particular place.
     fn text_builtin(
@@ -42,6 +57,16 @@ impl Checker<'_> {
             "slice" => ("slice", 1, 2, T::Str),
             "utf8_len" => ("utf8_len", 1, 0, T::Int(IntTy::I64)),
             "utf8_prefix" => ("utf8_prefix", 1, 1, T::Str),
+            "split" | "lines" | "bytes" => {
+                let (op, arity, elem) = match name {
+                    "split" => ("split", 2, T::Str),
+                    "lines" => ("lines", 1, T::Str),
+                    _ => ("bytes", 1, T::Int(IntTy::I64)),
+                };
+                let element = self.ctx.intern(elem);
+                let vector = self.ctx.mk_vector(element);
+                (op, arity, 0, self.ctx.kind(vector))
+            }
             _ => return Ok(None),
         };
         if values.len() != strings + indices {
@@ -177,7 +202,7 @@ impl Checker<'_> {
             if !self.writable(&target) {
                 return Err("push requires a mutable vector".into());
             }
-            let value = self.expr_with_expected(value, Some(element))?;
+            let value = self.vector_value(value, Some(element))?;
             let unit = self.ctx.intern(T::Unit);
             return Ok((
                 unit,
@@ -225,17 +250,8 @@ impl Checker<'_> {
             };
             let value = self.expr(arg)?;
             if self.string_like(value.ty) {
-                let view = self.as_string_view(value);
-                let ty = self.ctx.intern(T::Str);
-                let empty = ThirExpr {
-                    ty,
-                    span: span.clone(),
-                    kind: K::LiteralStr(String::new()),
-                };
-                return Ok((
-                    ty,
-                    self.runtime_call("str_concat", vec![view, empty], ty, span),
-                ));
+                let owned = self.copy_text(value, span);
+                return Ok((owned.ty, owned.kind));
             }
             let intrinsic = match self.ctx.kind(value.ty) {
                 T::Int(_) | T::Bool | T::Char => "to_string",
@@ -281,7 +297,7 @@ impl Checker<'_> {
                 return Err("len expects one argument".into());
             };
             let array = self.expr(array)?;
-            if self.string_like(array.ty) || self.ctx.vector_element(array.ty).is_some() {
+            if self.string_like(array.ty) || self.readable_vector_element(array.ty).is_some() {
                 let ty = self.ctx.intern(T::Int(IntTy::I64));
                 return Ok((
                     ty,

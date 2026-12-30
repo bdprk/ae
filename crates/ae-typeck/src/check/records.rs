@@ -175,7 +175,8 @@ impl<'a> Records<'a> {
         let ty = self.resolve(ctx, module, inner, subst)?;
         if let Some(mode) = borrow {
             if !self.layouts.contains_key(&ty)
-                && !(mode == ae_ty::TyMut::Not && ctx.kind(ty) == T::Str)
+                && !(mode == ae_ty::TyMut::Not
+                    && (ctx.kind(ty) == T::Str || ctx.vector_element(ty).is_some()))
             {
                 return Err(format!(
                     "expected a struct or shared string reference, found {text}"

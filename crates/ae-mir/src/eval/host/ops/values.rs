@@ -113,6 +113,9 @@ pub(super) fn split_str(block: BasicBlockId, name: &str, args: &[MirValue]) -> R
             .collect()
     } else {
         let sep = as_str(block, need(block, args, 1, name)?)?;
+        if sep.is_empty() {
+            return Err(MirEvalError::Trap { block, message: "empty separator".into() });
+        }
         s.split(&sep)
             .map(|p| MirValue::String(p.to_string()))
             .collect()

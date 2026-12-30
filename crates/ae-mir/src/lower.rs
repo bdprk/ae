@@ -23,6 +23,9 @@ fn concrete(program: &ThirProgram, id: TyId) -> Result<TyKind, String> {
         }
         T::Adt(..) if program.enums.contains_key(&id) => TyKind::Enum("Enum", id.0 as usize),
         T::Adt(..) => TyKind::Struct(id.0 as usize),
+        T::Ref(ae_ty::TyMut::Not, inner) if ctx.vector_element(inner).is_some() => {
+            TyKind::VectorRef(ctx.vector_element(inner).unwrap().0 as usize)
+        }
         T::Ref(ae_ty::TyMut::Not, inner) if matches!(ctx.kind(inner), T::Adt(..)) => {
             TyKind::StructRef(inner.0 as usize)
         }
