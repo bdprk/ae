@@ -10,7 +10,6 @@
 // Expected: LAB02_OK.
 
 use "../../std/os/tool.ae";
-use "../../std/os/tool.ae";
 use "../../std/os/json.ae";
 
 fn dump(event: &ProviderEvent) -> () {

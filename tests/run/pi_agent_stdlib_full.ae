@@ -1,5 +1,4 @@
 use "../../std/os/tool.ae";
-use "../../std/os/tool.ae";
 
 fn main() {
     var cfg = agent_config_default();

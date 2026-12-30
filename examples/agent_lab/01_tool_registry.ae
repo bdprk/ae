@@ -10,7 +10,6 @@
 // Expected: LAB01_OK.
 
 use "../../std/os/tool.ae";
-use "../../std/os/tool.ae";
 use "../../std/os/fs.ae";
 use "../../std/os/json.ae";
 

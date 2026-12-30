@@ -1,7 +1,6 @@
 // Duration arithmetic is exact and deterministic; Instant and SystemTime
 // report only relations, never a raw wall-clock reading.
 use "../../../../std/core/time.ae";
-use "../../../../std/core/time.ae";
 
 fn main() {
     let quarter = duration_from_millis(2500);

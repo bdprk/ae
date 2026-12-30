@@ -1,7 +1,4 @@
 use "../../std/core/mem.ae";
-use "../../std/core/mem.ae";
-use "../../std/core/mem.ae";
-use "../../std/core/mem.ae";
 
 fn main() {
     let fl0 = free_list_node_new(100, 256);

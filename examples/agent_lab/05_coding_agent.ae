@@ -29,9 +29,6 @@ use "../../std/os/codec.ae";
 use "../../std/os/fs.ae";
 use "../../std/os/proc.ae";
 use "../../std/os/tool.ae";
-use "../../std/os/tool.ae";
-use "../../std/os/tool.ae";
-use "../../std/os/tool.ae";
 use "../../std/os/json.ae";
 use "../../std/core/fmt.ae";
 

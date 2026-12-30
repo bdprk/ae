@@ -9,7 +9,6 @@ use "../std/os/json.ae";
 use "../std/core/math.ae";
 use "../std/os/codec.ae";
 use "../std/os/term.ae";
-use "../std/os/codec.ae";
 
 fn main() {
     // 1. Parse CLI flags

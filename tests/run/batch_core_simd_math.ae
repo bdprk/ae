@@ -1,7 +1,6 @@
 use "../../std/core/mem.ae";
 use "../../std/core/bits.ae";
 use "../../std/core/num.ae";
-use "../../std/core/num.ae";
 
 fn main() {
     let a = lane4_vec_new(1, 2, 3, 4);

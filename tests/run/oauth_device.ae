@@ -1,5 +1,4 @@
 use "../../std/os/net.ae";
-use "../../std/os/net.ae";
 use "../../std/os/tool.ae";
 
 fn json_response(body: &string) -> string {

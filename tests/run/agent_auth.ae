@@ -1,8 +1,6 @@
 use "../../std/os/net.ae";
-use "../../std/os/net.ae";
 use "../../std/os/tool.ae";
 use "../../std/os/fs.ae";
-use "../../std/os/tool.ae";
 
 fn main() {
     let dir = ".ae-agent-auth-" + to_string(now_ms());

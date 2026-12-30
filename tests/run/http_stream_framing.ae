@@ -1,5 +1,4 @@
 use "../../std/os/net.ae";
-use "../../std/os/net.ae";
 
 fn main() {
     let length_listener = tcp_bind(0);

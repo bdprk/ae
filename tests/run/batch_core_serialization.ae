@@ -1,6 +1,5 @@
 use "../../std/core/bits.ae";
 use "../../std/core/hash.ae";
-use "../../std/core/bits.ae";
 use "../../std/core/num.ae";
 
 fn main() {

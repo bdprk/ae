@@ -1,16 +1,10 @@
 use "../../std/os/term.ae";
 use "../../std/os/json.ae";
-use "../../std/os/json.ae";
 use "../../std/core/str.ae";
 use "../../std/os/codec.ae";
 use "../../std/alloc/bytes.ae";
 use "../../std/os/format.ae";
-use "../../std/os/format.ae";
 use "../../std/os/fs.ae";
-use "../../std/os/tool.ae";
-use "../../std/os/tool.ae";
-use "../../std/os/term.ae";
-use "../../std/os/format.ae";
 use "../../std/os/tool.ae";
 use "../../std/os/sync.ae";
 use "../../std/os/net.ae";

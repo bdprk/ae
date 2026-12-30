@@ -1,6 +1,5 @@
 // Historical and current imports must load the same module only once.
 use "../../std/os/tool.ae";
-use "../../std/os/tool.ae";
 use "../../std/os/json.ae";
 
 fn main() {

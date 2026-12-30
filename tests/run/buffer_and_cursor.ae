@@ -2,8 +2,6 @@
 // Acceptance fixture for std/core/{buffer,cursor,counter}.
 
 use "../../std/core/collections.ae";
-use "../../std/core/collections.ae";
-use "../../std/core/collections.ae";
 
 fn main() {
     // 1. FixedBuffer: creation, remaining space, full and over-capacity edges

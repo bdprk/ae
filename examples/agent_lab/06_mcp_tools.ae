@@ -11,12 +11,9 @@
 // Expected: LAB06_OK.
 
 use "../../std/os/net.ae";
-use "../../std/os/net.ae";
-use "../../std/os/tool.ae";
 use "../../std/os/tool.ae";
 use "../../std/os/sync.ae";
 use "../../std/os/json.ae";
-use "../../std/os/tool.ae";
 
 fn respond_json(conn: &TcpStream, body: &string, extra: &string) -> () {
     let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + extra

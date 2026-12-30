@@ -1,6 +1,4 @@
 use "../../std/core/str.ae";
-use "../../std/core/str.ae";
-use "../../std/core/hash.ae";
 use "../../std/core/hash.ae";
 
 fn main() {

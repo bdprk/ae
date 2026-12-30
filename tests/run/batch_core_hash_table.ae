@@ -1,7 +1,4 @@
 use "../../std/core/hash.ae";
-use "../../std/core/hash.ae";
-use "../../std/core/hash.ae";
-use "../../std/core/hash.ae";
 
 fn main() {
     let s0 = hash_chain_slot_new(12345);

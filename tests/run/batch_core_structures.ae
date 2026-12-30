@@ -1,5 +1,4 @@
 use "../../std/core/collections.ae";
-use "../../std/core/collections.ae";
 use "../../std/core/hash.ae";
 use "../../std/core/str.ae";
 

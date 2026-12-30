@@ -1,7 +1,6 @@
 use "../../std/core/hash.ae";
 use "../../std/core/str.ae";
 use "../../std/core/mem.ae";
-use "../../std/core/mem.ae";
 
 fn main() {
     let s = murmur3_scramble_u32(12345);

@@ -1,5 +1,4 @@
 use "../../std/os/error.ae";
-use "../../std/os/error.ae";
 
 fn main() {
     let root = error_new(500, "connection reset");

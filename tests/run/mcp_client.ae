@@ -1,6 +1,5 @@
 use "../../std/os/tool.ae";
 use "../../std/os/json.ae";
-use "../../std/os/json.ae";
 use "../../std/os/fs.ae";
 
 fn is_windows() -> bool {

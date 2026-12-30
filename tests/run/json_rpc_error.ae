@@ -1,5 +1,4 @@
 use "../../std/os/json.ae";
-use "../../std/os/json.ae";
 
 fn main() {
     let response = json_parse("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":-32601,\"message\":\"method not found\"}}");

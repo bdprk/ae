@@ -1,7 +1,4 @@
 use "../../std/core/collections.ae";
-use "../../std/core/collections.ae";
-use "../../std/core/collections.ae";
-use "../../std/core/collections.ae";
 
 fn main() {
     let cow0 = cow_state_borrowed();

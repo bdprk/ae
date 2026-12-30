@@ -25,6 +25,7 @@ Dry-run by default; pass --apply to touch the tree.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from dataclasses import dataclass, field
@@ -81,20 +82,13 @@ def resolve_import(importer: Path, literal: str) -> str | None:
     sibling import look external, and the merged module then imports a file the
     merge just deleted.
     """
-    if literal.startswith("/"):
+    candidate = importer.parent / literal
+    if literal.startswith("/") or (literal.startswith("std/") and not candidate.is_file()):
         candidate = ROOT / literal.lstrip("/")
-    else:
-        candidate = importer.parent / literal
     try:
         return candidate.resolve().relative_to(STD).as_posix()
     except (ValueError, OSError):
-        pass
-    if literal.startswith("std/"):
-        try:
-            return (ROOT / literal).resolve().relative_to(STD).as_posix()
-        except (ValueError, OSError):
-            return None
-    return None
+        return None
 
 
 def code_only(line: str) -> str:
@@ -291,28 +285,21 @@ def collect(layer: str, target_name: str, prefix: str | None,
     return members
 
 
-def retarget(inner: str, target_rel: str) -> str:
-    """Point an import literal at the target module, keeping its addressing style.
-
-    The style matters because the three forms mean different things:
-
-    * `/...` is repository-root absolute, so it takes the full target path;
-    * `std/...` is std-root absolute, likewise the full target path. A merge moves
-      a module *between* directories, so keeping the old directory here would point
-      the importer at `std/core/net.ae` for a target that now lives in `std/net/`;
-    * a bare literal is relative to the importing file and only names a sibling,
-      so it keeps its directory and takes the file name alone.
-    """
+def retarget(importer: Path, inner: str, target_rel: str) -> str:
+    """Retain the addressing style even when a merge changes layers."""
     if inner.startswith("/"):
-        return "/" + target_rel
+        return "/std/" + target_rel
     if inner.startswith("std/"):
         return "std/" + target_rel
-    return "/".join(inner.split("/")[:-1] + [target_rel.rsplit("/", 1)[-1]])
+    return Path(os.path.relpath(STD / target_rel, importer.parent)).as_posix()
 
 
-def find_importers(rels: set[str], target_rel: str) -> list[tuple[Path, list[str]]]:
+Importer = tuple[Path, list[tuple[str, str]]]
+
+
+def find_importers(rels: set[str], target_rel: str) -> list[Importer]:
     """Return (file, [(old_use_line, new_use_line)]) for every importing file."""
-    hits: list[tuple[Path, list[str]]] = []
+    hits: list[Importer] = []
     member_files = {f"std/{r}" for r in rels}
     for d in SEARCH_DIRS:
         base = ROOT / d
@@ -320,7 +307,7 @@ def find_importers(rels: set[str], target_rel: str) -> list[tuple[Path, list[str
             continue
         for path in sorted(base.rglob("*.ae")):
             rel = path.relative_to(ROOT).as_posix()
-            if rel in member_files:
+            if rel in member_files or rel.startswith("tests/editions/2026/"):
                 continue
             edits: list[tuple[str, str]] = []
             for line in path.read_text(encoding="utf-8").splitlines():
@@ -329,7 +316,7 @@ def find_importers(rels: set[str], target_rel: str) -> list[tuple[Path, list[str
                     continue
                 inner = m.group(3)
                 if resolve_import(path, inner) in rels:
-                    new = line.replace(f'"{inner}"', f'"{retarget(inner, target_rel)}"', 1)
+                    new = line.replace(f'"{inner}"', f'"{retarget(path, inner, target_rel)}"', 1)
                     if (line, new) not in edits:
                         edits.append((line, new))
             if edits:
@@ -414,14 +401,38 @@ def update_path_map(removed: list[str], target_rel: str) -> None:
         fh.write("\n".join(add) + "\n")
 
 
-def rewrite_importers(hits: list[tuple[Path, list[str]]]) -> int:
+def rewrite_header(text: str, edits: dict[str, str]) -> str:
+    """Keep the first spelling of each rewritten module, preserving line endings."""
+    targets = {match.group(3) for line in edits.values() if (match := USE_RE.match(line))}
+    seen: set[str] = set()
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    for index, raw in enumerate(lines):
+        line = raw.rstrip("\r\n")
+        if not line.strip() or line.lstrip().startswith("//"):
+            out.append(raw)
+            continue
+        updated = edits.get(line, line)
+        match = USE_RE.match(updated)
+        if not match:
+            out.extend(lines[index:])
+            break
+        literal = match.group(3)
+        if literal in targets and literal in seen:
+            continue
+        seen.add(literal)
+        out.append(updated + raw[len(line):])
+    return "".join(out)
+
+
+def rewrite_importers(hits: list[Importer]) -> int:
     changed = 0
     for path, edits in hits:
-        text = path.read_text(encoding="utf-8")
-        for old, new in edits:
-            text = text.replace(old + "\n", new + "\n")
-        path.write_text(text, encoding="utf-8", newline="\n")
-        changed += 1
+        text = path.read_bytes().decode("utf-8")
+        updated = rewrite_header(text, dict(edits))
+        if updated != text:
+            path.write_bytes(updated.encode("utf-8"))
+            changed += 1
     return changed
 
 

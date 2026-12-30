@@ -1,5 +1,4 @@
 use "../../std/os/json.ae";
-use "../../std/os/json.ae";
 
 fn main() {
     let wrong_version = json_parse("{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"ping\"}");

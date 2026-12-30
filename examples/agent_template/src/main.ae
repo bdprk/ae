@@ -9,7 +9,6 @@ use "tools.ae";
 use "../../../std/os/env.ae";
 use "../../../std/os/codec.ae";
 use "../../../std/os/tool.ae";
-use "../../../std/os/tool.ae";
 use "../../../std/os/sync.ae";
 
 fn protocol_from_name(name: &string) -> ProviderProtocol {

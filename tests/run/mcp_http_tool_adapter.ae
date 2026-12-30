@@ -1,6 +1,4 @@
 use "../../std/os/net.ae";
-use "../../std/os/net.ae";
-use "../../std/os/tool.ae";
 use "../../std/os/tool.ae";
 
 fn send_json(conn: &mut TcpStream, body: &string) -> () {

@@ -1,7 +1,6 @@
 use "../../std/core/collections.ae";
 use "../../std/core/bits.ae";
 use "../../std/os/error.ae";
-use "../../std/core/bits.ae";
 
 fn main() {
     let r0 = ring_create(8);

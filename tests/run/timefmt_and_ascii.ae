@@ -3,8 +3,6 @@
 
 use "../../std/core/fmt.ae";
 use "../../std/core/str.ae";
-use "../../std/core/str.ae";
-use "../../std/core/str.ae";
 
 fn main() {
     // 1. timefmt: epoch, leap day, negative timestamps, and durations

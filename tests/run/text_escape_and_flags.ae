@@ -2,7 +2,6 @@
 // Acceptance fixture for std/core/{escape,char_escape,flags}.
 
 use "../../std/core/str.ae";
-use "../../std/core/str.ae";
 use "../../std/core/bits.ae";
 
 fn main() {

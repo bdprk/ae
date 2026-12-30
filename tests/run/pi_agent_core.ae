@@ -5,7 +5,6 @@ use "../../std/os/proc.ae";
 use "../../std/os/sync.ae";
 use "../../std/os/term.ae";
 use "../../std/os/fs.ae";
-use "../../std/os/json.ae";
 
 fn is_windows() -> bool {
     match env("OS") {

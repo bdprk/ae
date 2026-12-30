@@ -1,7 +1,6 @@
 // tests/run/http_server.ae
 // HTTP/1.1 server side: accept, parse a request with a body, answer, close.
 use "../../std/os/net.ae";
-use "../../std/os/net.ae";
 
 fn main() {
     let listener = tcp_bind(0);

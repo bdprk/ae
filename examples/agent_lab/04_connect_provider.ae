@@ -17,7 +17,6 @@
 use "../../std/os/env.ae";
 use "../../std/os/codec.ae";
 use "../../std/os/tool.ae";
-use "../../std/os/tool.ae";
 use "../../std/os/sync.ae";
 
 fn join_base(base_path: &string, target: &string) -> string {

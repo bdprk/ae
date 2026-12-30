@@ -11,8 +11,6 @@
 // Expected: LAB07_OK.
 
 use "../../std/os/net.ae";
-use "../../std/os/net.ae";
-use "../../std/os/tool.ae";
 use "../../std/os/tool.ae";
 use "../../std/os/sync.ae";
 
