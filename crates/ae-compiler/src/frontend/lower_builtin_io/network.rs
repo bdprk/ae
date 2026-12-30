@@ -306,23 +306,15 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(arguments[1].range.end);
                     return Err(self.fail(&format!("{name} expects a string path")));
                 }
-                let ty = match name {
-                    "json_get" => self.prelude_type("ReadResult"),
-                    "json_has" => Type::Bool,
-                    "json_bool" => self.prelude_type("BoolResult"),
-                    _ => self.prelude_type("IntResult"),
-                };
-                let value = match name {
-                    "json_get" => Expr::JsonGet(Box::new(doc), Box::new(path), ty, line, column),
-                    "json_int" => Expr::JsonInt(Box::new(doc), Box::new(path), ty, line, column),
-                    "json_bool" => {
-                        Expr::JsonBool(Box::new(doc), Box::new(path), ty, line, column)
-                    }
-                    "json_len" => Expr::JsonLen(Box::new(doc), Box::new(path), ty, line, column),
-                    _ => Expr::JsonHas(Box::new(doc), Box::new(path), line, column),
+                let (op, ty) = match name {
+                    "json_get" => ("json_get", self.prelude_type("ReadResult")),
+                    "json_has" => ("json_has", Type::Bool),
+                    "json_bool" => ("json_bool", self.prelude_type("BoolResult")),
+                    "json_len" => ("json_len", self.prelude_type("IntResult")),
+                    _ => ("json_int", self.prelude_type("IntResult")),
                 };
                 self.seek_scalar_offset(expression.range.end);
-                Ok((value, ty))
+                Ok(runtime(op, vec![doc, path], ty))
             }
             _ => {
                 // Integer math builtins (min/max/abs) on i64, distinct from

@@ -95,16 +95,12 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         // expressions name their real types instead of the integer
         // catch-all (a string literal bound to `v0 (i64)` misleads).
         Expr::StrLit(..)
-        | Expr::ReadFile(..)
         | Expr::Join(..)
         | Expr::Trim(..)
         | Expr::Slice(..)
         | Expr::FloatToString(..)
         | Expr::BoolToString(..)
         | Expr::ToString(..)
-        | Expr::PathJoin(..)
-        | Expr::PathName(..)
-        | Expr::PathParent(..)
         | Expr::Utf8Prefix(..) => Type::String,
         Expr::Bytes(..) => vector_type(ctx, Type::Int(IntTy::I64), false),
         Expr::Neg(value, ..) => expr_type(value, ctx),
@@ -113,7 +109,7 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         Expr::MapHas(..) | Expr::MapRemove(..) => Type::Bool,
         Expr::SliceView(..) => Type::StrView,
         Expr::Tokens(..) => Type::Tokens,
-        Expr::Split(..) | Expr::Args(..) | Expr::Lines(..) | Expr::StrVecNew(..) => {
+        Expr::Split(..) | Expr::Lines(..) | Expr::StrVecNew(..) => {
             vector_type(ctx, Type::String, false)
         }
         // keys(m) keeps the map's key kind: string or i64.
@@ -136,11 +132,8 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         Expr::StrReplace(..) => Type::String,
         Expr::StrRepeat(..) => Type::String,
         Expr::Not(..)
-        | Expr::PathExists(..)
-        | Expr::PathIsDir(..)
         | Expr::StartsWith(..)
-        | Expr::EndsWith(..)
-        | Expr::JsonHas(..) => Type::Bool,
+        | Expr::EndsWith(..) => Type::Bool,
         // M2.12 slice 2: the address takes the pointee's pointer shape; a
         // deref yields the pointee. A borrow of an aggregate keeps its
         // dedicated view type: `&vec`/`&struct` are `VectorRef`/`StructRef`,
@@ -217,33 +210,10 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         Expr::PtrIsNull(_) => Type::Bool,
         // Result-returning built-ins carry their result type; the printed
         // temp names the enum the program must match on.
-        Expr::ReadFileBytes(_, _, _, ty, ..)
-        | Expr::TryReadFile(_, ty, ..)
-        | Expr::TryListDir(_, ty, ..)
-        | Expr::ParseInt(_, ty, ..)
-        | Expr::TryFileInfo(_, ty, ..)
-        | Expr::TryRemoveFile(_, ty, ..)
-        | Expr::TryRemoveDir(_, ty, ..)
-        | Expr::TryReadLink(_, ty, ..)
-        | Expr::TryRealPath(_, ty, ..)
-        | Expr::TryCreateDir(_, ty, ..)
-        | Expr::SetCwd(_, ty, ..)
-        | Expr::Env(_, ty, ..)
+        Expr::ParseInt(_, ty, ..)
         | Expr::RunCommand(_, _, ty, ..)
         | Expr::MapGet(_, _, ty, ..)
-        | Expr::ReadStdin(ty, ..)
-        | Expr::ReadLine(ty, ..)
-        | Expr::Cwd(ty, ..) => *ty,
-        Expr::TryWriteFile(_, _, ty, ..)
-        | Expr::TryCopyFile(_, _, ty, ..)
-        | Expr::TryRenamePath(_, _, ty, ..)
-        | Expr::TryAppendFile(_, _, ty, ..)
-        | Expr::JsonGet(_, _, ty, ..)
-        | Expr::JsonInt(_, _, ty, ..)
-        | Expr::JsonBool(_, _, ty, ..)
-        | Expr::JsonLen(_, _, ty, ..)
-        | Expr::Find(_, _, ty, ..)
-        | Expr::TrySymlink(_, _, ty, ..) => *ty,
+        | Expr::Find(_, _, ty, ..) => *ty,
         // to_i64 is fallible: its type is the IntResult enum the parser
         // attached, not a plain i64.
         Expr::ToI64(_, ty, ..) => *ty,
@@ -255,14 +225,7 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
                 Type::Int(IntTy::I64)
             }
         }
-        Expr::WriteFile(..)
-        | Expr::WriteStdout(..)
-        | Expr::WriteStderr(..)
-        | Expr::SleepMs(..)
-        | Expr::CountLinesWith(..)
-        | Expr::Utf8Len(..)
-        | Expr::NowMs
-        | Expr::NowS => Type::Int(IntTy::I64),
+        Expr::CountLinesWith(..) | Expr::Utf8Len(..) => Type::Int(IntTy::I64),
         Expr::RuntimeCall(_, _, ty, ..) => *ty,
     }
 }

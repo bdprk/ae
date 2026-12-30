@@ -149,48 +149,6 @@ impl PureMirBuilder<'_> {
                 self.pending_span = Some(self.span_at(*line, *column));
                 ("repeat", vec![s_op, n_op])
             }
-            Expr::Args(..) => ("args", Vec::new()),
-            Expr::ReadFile(p, line, column) => {
-                // The read failure reports the call site, so the runtime's
-                // "cannot read file" carries the same line:column the legacy
-                // backend and the interpreter report.
-                self.pending_span = Some(self.span_at(*line, *column));
-                ("read_file", vec![self.lower_operand(p)])
-            }
-            Expr::TryReadFile(p, ..) => ("read_file", vec![self.lower_operand(p)]),
-            Expr::TryReadLink(p, ..) => ("read_link", vec![self.lower_operand(p)]),
-            Expr::TryRealPath(p, ..) => ("real_path", vec![self.lower_operand(p)]),
-            Expr::TrySymlink(a, b, ..) => {
-                let a_op = self.lower_operand(a);
-                let b_op = self.lower_operand(b);
-                ("symlink", vec![a_op, b_op])
-            }
-            Expr::ReadFileBytes(p, o, l, ..) => {
-                let p_op = self.lower_operand(p);
-                let o_op = self.lower_operand(o);
-                let l_op = self.lower_operand(l);
-                ("read_file_bytes", vec![p_op, o_op, l_op])
-            }
-            Expr::WriteFile(p, t, line, column) => {
-                let p_op = self.lower_operand(p);
-                let t_op = self.lower_operand(t);
-                // A write failure reports the call site; the runtime's
-                // "cannot write file" carries the same line:column the
-                // legacy backend and the interpreter report.
-                self.pending_span = Some(self.span_at(*line, *column));
-                ("write_file", vec![p_op, t_op])
-            }
-            Expr::WriteStdout(t) => ("write_stdout", vec![self.lower_operand(t)]),
-            Expr::WriteStderr(t) => ("write_stderr", vec![self.lower_operand(t)]),
-            Expr::SleepMs(ms) => ("sleep_ms", vec![self.lower_operand(ms)]),
-            Expr::TryWriteFile(p, t, _, line, column) => {
-                let p_op = self.lower_operand(p);
-                let t_op = self.lower_operand(t);
-                // The try form returns a WriteResult instead of trapping; the
-                // span still rides the statement for diagnostics.
-                self.pending_span = Some(self.span_at(*line, *column));
-                ("write_file", vec![p_op, t_op])
-            }
             Expr::Bytes(e, ..) => ("bytes", vec![self.lower_operand(e)]),
             _ => self.lower_system_args(expr),
         };

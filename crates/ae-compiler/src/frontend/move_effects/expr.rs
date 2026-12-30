@@ -284,14 +284,9 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
             base_result.or(index_result)
         }
         Expr::Len(a, ..)
-        | Expr::WriteStdout(a)
-        | Expr::WriteStderr(a)
-        | Expr::SleepMs(a)
         | Expr::Neg(a, ..)
         | Expr::Not(a)
-        | Expr::ReadFile(a, ..)
         | Expr::Bytes(a, ..)
-        | Expr::ReadFileBytes(a, ..)
         | Expr::Trim(a, ..)
         | Expr::Lines(a, ..)
         | Expr::Utf8Len(a, ..)
@@ -301,21 +296,7 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
         | Expr::ToF64(a, ..)
         | Expr::ParseInt(a, ..)
         | Expr::ParseF64(a, ..)
-        | Expr::TryReadFile(a, ..)
-        | Expr::TryListDir(a, ..)
-        | Expr::PathExists(a, ..)
-        | Expr::PathIsDir(a, ..)
-        | Expr::PathName(a, ..)
-        | Expr::PathParent(a, ..)
-        | Expr::TryFileInfo(a, ..)
-        | Expr::TryRemoveFile(a, ..)
-        | Expr::TryRemoveDir(a, ..)
-        | Expr::TryCreateDir(a, ..)
-        | Expr::SetCwd(a, ..)
-        | Expr::Env(a, ..)
-        | Expr::ToI64(a, ..)
-        | Expr::TryReadLink(a, ..)
-        | Expr::TryRealPath(a, ..) => walk_expr(a, moved),
+        | Expr::ToI64(a, ..) => walk_expr(a, moved),
         Expr::Tokens(id, _, sep, ..) => {
             let base = moved.read(*id);
             let separator = walk_expr(sep, moved);
@@ -327,23 +308,12 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
         Expr::StrEq(a, b, _)
         | Expr::Contains(a, b, ..)
         | Expr::Split(a, b, ..)
-        | Expr::WriteFile(a, b, ..)
         | Expr::Slice(a, b, ..)
-        | Expr::TryWriteFile(a, b, ..)
-        | Expr::TryCopyFile(a, b, ..)
-        | Expr::TryRenamePath(a, b, ..)
-        | Expr::PathJoin(a, b, ..)
         | Expr::StartsWith(a, b)
         | Expr::EndsWith(a, b)
         | Expr::CountLinesWith(a, b, ..)
         | Expr::Find(a, b, ..)
-        | Expr::JsonGet(a, b, ..)
-        | Expr::JsonInt(a, b, ..)
-        | Expr::JsonBool(a, b, ..)
-        | Expr::JsonLen(a, b, ..)
-        | Expr::TryAppendFile(a, b, ..)
-        | Expr::Utf8Prefix(a, b, ..)
-        | Expr::TrySymlink(a, b, ..) => {
+        | Expr::Utf8Prefix(a, b, ..) => {
             let left = walk_expr(a, moved);
             let right = walk_expr(b, moved);
             left.or(right)
@@ -416,16 +386,9 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
         }
         Expr::ClosureLit(_)
         | Expr::FnRef(..)
-        | Expr::NowMs
-        | Expr::NowS
-        | Expr::Args(..)
-        | Expr::ReadStdin(..)
-        | Expr::ReadLine(..)
-        | Expr::Cwd(..)
         | Expr::StrVecNew(..)
         | Expr::F64VecNew(..)
-        | Expr::MapNew(..)
-        | Expr::JsonHas(..) => None,
+        | Expr::MapNew(..) => None,
         // Literals and constants own nothing and reference nothing.
         Expr::Number(_)
         | Expr::FloatLit(_)

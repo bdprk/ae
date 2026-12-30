@@ -68,33 +68,8 @@ impl PureMirBuilder<'_> {
                 let p_op = self.lower_operand(p);
                 ("count_lines_with", vec![t_op, p_op])
             }
-            Expr::TryListDir(p, ..) => ("list_dir", vec![self.lower_operand(p)]),
-            Expr::PathExists(p, ..) => ("path_exists", vec![self.lower_operand(p)]),
-            Expr::PathIsDir(p, ..) => ("path_is_dir", vec![self.lower_operand(p)]),
             Expr::ParseInt(t, ..) => ("parse_int", vec![self.lower_operand(t)]),
             Expr::ParseF64(t, ..) => ("parse_f64", vec![self.lower_operand(t)]),
-            Expr::PathJoin(a, b, ..) => {
-                let a_op = self.lower_operand(a);
-                let b_op = self.lower_operand(b);
-                ("path_join", vec![a_op, b_op])
-            }
-            Expr::PathName(p, ..) => ("path_name", vec![self.lower_operand(p)]),
-            Expr::PathParent(p, ..) => ("path_parent", vec![self.lower_operand(p)]),
-            Expr::TryFileInfo(p, ..) => ("file_info", vec![self.lower_operand(p)]),
-            Expr::TryCopyFile(a, b, ..) => {
-                let a_op = self.lower_operand(a);
-                let b_op = self.lower_operand(b);
-                ("copy_file", vec![a_op, b_op])
-            }
-            Expr::TryRenamePath(a, b, ..) => {
-                let a_op = self.lower_operand(a);
-                let b_op = self.lower_operand(b);
-                ("rename_path", vec![a_op, b_op])
-            }
-            Expr::TryRemoveFile(p, ..) => ("remove_file", vec![self.lower_operand(p)]),
-            Expr::TryRemoveDir(p, ..) => ("remove_dir", vec![self.lower_operand(p)]),
-            Expr::TryCreateDir(p, ..) => ("create_dir", vec![self.lower_operand(p)]),
-            Expr::SetCwd(p, ..) => ("set_cwd", vec![self.lower_operand(p)]),
             Expr::Utf8Len(e, ..) => ("utf8_len", vec![self.lower_operand(e)]),
             Expr::Utf8Prefix(e, n, line, column) => {
                 let e_op = self.lower_operand(e);
@@ -116,49 +91,13 @@ impl PureMirBuilder<'_> {
                 let b_op = self.lower_operand(b);
                 ("ends_with", vec![a_op, b_op])
             }
-            Expr::TryAppendFile(p, t, ..) => {
-                let p_op = self.lower_operand(p);
-                let t_op = self.lower_operand(t);
-                ("append_file", vec![p_op, t_op])
-            }
-            Expr::Env(n, ..) => ("env", vec![self.lower_operand(n)]),
-            Expr::JsonGet(s, k, ..) => {
-                let s_op = self.lower_operand(s);
-                let k_op = self.lower_operand(k);
-                ("json_get", vec![s_op, k_op])
-            }
-            Expr::JsonInt(s, k, ..) => {
-                let s_op = self.lower_operand(s);
-                let k_op = self.lower_operand(k);
-                ("json_int", vec![s_op, k_op])
-            }
-            Expr::JsonBool(s, k, ..) => {
-                let s_op = self.lower_operand(s);
-                let k_op = self.lower_operand(k);
-                ("json_bool", vec![s_op, k_op])
-            }
-            Expr::JsonLen(s, k, ..) => {
-                let s_op = self.lower_operand(s);
-                let k_op = self.lower_operand(k);
-                ("json_len", vec![s_op, k_op])
-            }
-            Expr::JsonHas(s, k, ..) => {
-                let s_op = self.lower_operand(s);
-                let k_op = self.lower_operand(k);
-                ("json_has", vec![s_op, k_op])
-            }
             Expr::Find(t, p, ..) => {
                 let t_op = self.lower_operand(t);
                 let p_op = self.lower_operand(p);
                 ("find", vec![t_op, p_op])
             }
-            Expr::ReadStdin(..) => ("read_stdin", Vec::new()),
-            Expr::ReadLine(..) => ("read_stdin_line", Vec::new()),
-            Expr::Cwd(..) => ("cwd", Vec::new()),
             Expr::StrVecNew(..) => ("strvec_new", Vec::new()),
             Expr::F64VecNew(..) => ("f64vec_new", Vec::new()),
-            Expr::NowMs => ("now_ms", Vec::new()),
-            Expr::NowS => ("now_s", Vec::new()),
             Expr::MathCall(index, args, ..) => {
                 let name = MATH_FNS[*index as usize].0;
                 let ops = args.iter().map(|a| self.lower_operand(a)).collect();

@@ -10,11 +10,13 @@ impl<'a> Parser<'a> {
         line: usize,
         column: usize,
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
+        let runtime = |op, args, ty| (Expr::RuntimeCall(op, args, ty, line, column), ty);
         let result: Result<(Expr, Type), ae_span::Diagnostic> = match name {
                 "now_ms" | "now_s" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 0)?;
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((if name == "now_ms" { Expr::NowMs } else { Expr::NowS }, Type::Int(IntTy::I64)))
+                    let op = if name == "now_ms" { "now_ms" } else { "now_s" };
+                    Ok(runtime(op, vec![], Type::Int(IntTy::I64)))
                 }
                 "sleep_ms" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -24,26 +26,24 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("sleep_ms expects an i64 duration"));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((Expr::SleepMs(Box::new(ms)), Type::Int(IntTy::I64)))
+                    Ok(runtime("sleep_ms", vec![ms], Type::Int(IntTy::I64)))
                 }
                 "args" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 0)?;
                     self.seek_scalar_offset(expression.range.end);
                     let ty = Type::Vector(self.tables.ctx.intern_vector_elem(Type::String));
-                    Ok((Expr::Args(line, column), ty))
+                    Ok(runtime("args", vec![], ty))
                 }
                 "read_stdin" | "read_stdin_line" | "cwd" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 0)?;
                     let ty = self.prelude_type("ReadResult");
                     self.seek_scalar_offset(expression.range.end);
-                    let built = if name == "read_stdin" {
-                        Expr::ReadStdin(ty, line, column)
-                    } else if name == "read_stdin_line" {
-                        Expr::ReadLine(ty, line, column)
-                    } else {
-                        Expr::Cwd(ty, line, column)
+                    let op = match name {
+                        "read_stdin" => "read_stdin",
+                        "read_stdin_line" => "read_stdin_line",
+                        _ => "cwd",
                     };
-                    Ok((built, ty))
+                    Ok(runtime(op, vec![], ty))
                 }
                 "read_file" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -53,7 +53,7 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("read_file expects a string or string view argument"));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((Expr::ReadFile(Box::new(path), line, column), Type::String))
+                    Ok(runtime("read_file", vec![path], Type::String))
                 }
                 "read_file_bytes" | "try_read_file_bytes" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 3)?;
@@ -78,7 +78,7 @@ impl<'a> Parser<'a> {
                         return Err(self.fail(&format!("{name} expects an i64 limit")));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((Expr::ReadFileBytes(Box::new(path), Box::new(offset), Box::new(limit), ty, line, column), ty))
+                    Ok(runtime("read_file_bytes", vec![path, offset, limit], ty))
                 }
                 "write_file" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -93,7 +93,7 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("write_file expects a string or string view content"));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((Expr::WriteFile(Box::new(path), Box::new(content), line, column), Type::Int(IntTy::I64)))
+                    Ok(runtime("write_file", vec![path, content], Type::Int(IntTy::I64)))
                 }
                 "write_stdout" | "write_stderr" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -103,12 +103,8 @@ impl<'a> Parser<'a> {
                         return Err(self.fail(&format!("{name} expects a string or string view argument")));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    let written = if name == "write_stdout" {
-                        Expr::WriteStdout(Box::new(content))
-                    } else {
-                        Expr::WriteStderr(Box::new(content))
-                    };
-                    Ok((written, Type::Int(IntTy::I64)))
+                    let op = if name == "write_stdout" { "write_stdout" } else { "write_stderr" };
+                    Ok(runtime(op, vec![content], Type::Int(IntTy::I64)))
                 }
                 "path_exists" | "path_is_dir" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -118,11 +114,8 @@ impl<'a> Parser<'a> {
                         return Err(self.fail(&format!("{name} expects a string path")));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((if name == "path_exists" {
-                        Expr::PathExists(Box::new(path), line, column)
-                    } else {
-                        Expr::PathIsDir(Box::new(path), line, column)
-                    }, Type::Bool))
+                    let op = if name == "path_exists" { "path_exists" } else { "path_is_dir" };
+                    Ok(runtime(op, vec![path], Type::Bool))
                 }
                 "path_join" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -137,7 +130,7 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("path_join expects a string name"));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((Expr::PathJoin(Box::new(directory), Box::new(part), line, column), Type::String))
+                    Ok(runtime("path_join", vec![directory, part], Type::String))
                 }
                 "path_name" | "path_parent" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -147,11 +140,8 @@ impl<'a> Parser<'a> {
                         return Err(self.fail(&format!("{name} expects a string path")));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((if name == "path_name" {
-                        Expr::PathName(Box::new(path), line, column)
-                    } else {
-                        Expr::PathParent(Box::new(path), line, column)
-                    }, Type::String))
+                    let op = if name == "path_name" { "path_name" } else { "path_parent" };
+                    Ok(runtime(op, vec![path], Type::String))
                 }
                 "try_read_file" | "try_list_dir" | "try_file_info" | "try_read_link" | "try_real_path" | "env" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -169,14 +159,15 @@ impl<'a> Parser<'a> {
                         return Err(self.fail(message));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((match name {
-                        "try_read_file" => Expr::TryReadFile(Box::new(operand), ty, line, column),
-                        "try_list_dir" => Expr::TryListDir(Box::new(operand), ty, line, column),
-                        "try_file_info" => Expr::TryFileInfo(Box::new(operand), ty, line, column),
-                        "try_read_link" => Expr::TryReadLink(Box::new(operand), ty, line, column),
-                        "try_real_path" => Expr::TryRealPath(Box::new(operand), ty, line, column),
-                        _ => Expr::Env(Box::new(operand), ty, line, column),
-                    }, ty))
+                    let op = match name {
+                        "try_read_file" => "read_file",
+                        "try_list_dir" => "list_dir",
+                        "try_file_info" => "file_info",
+                        "try_read_link" => "read_link",
+                        "try_real_path" => "real_path",
+                        _ => "env",
+                    };
+                    Ok(runtime(op, vec![operand], ty))
                 }
                 "try_write_file" | "try_append_file" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -192,11 +183,8 @@ impl<'a> Parser<'a> {
                         return Err(self.fail(&format!("{name} expects a string or string view content")));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((if name == "try_write_file" {
-                        Expr::TryWriteFile(Box::new(path), Box::new(content), ty, line, column)
-                    } else {
-                        Expr::TryAppendFile(Box::new(path), Box::new(content), ty, line, column)
-                    }, ty))
+                    let op = if name == "try_write_file" { "write_file" } else { "append_file" };
+                    Ok(runtime(op, vec![path, content], ty))
                 }
                 "try_copy_file" | "try_rename_path" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -212,11 +200,8 @@ impl<'a> Parser<'a> {
                         return Err(self.fail(&format!("{name} expects a string destination path")));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((if name == "try_copy_file" {
-                        Expr::TryCopyFile(Box::new(from), Box::new(to), ty, line, column)
-                    } else {
-                        Expr::TryRenamePath(Box::new(from), Box::new(to), ty, line, column)
-                    }, ty))
+                    let op = if name == "try_copy_file" { "copy_file" } else { "rename_path" };
+                    Ok(runtime(op, vec![from, to], ty))
                 }
                 "try_symlink" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
@@ -232,7 +217,7 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("try_symlink expects a string link path"));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((Expr::TrySymlink(Box::new(target), Box::new(link), ty, line, column), ty))
+                    Ok(runtime("symlink", vec![target, link], ty))
                 }
                 "try_remove_file" | "try_remove_dir" | "try_create_dir" | "set_cwd" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;
@@ -243,12 +228,13 @@ impl<'a> Parser<'a> {
                         return Err(self.fail(&format!("{name} expects a string path")));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((match name {
-                        "try_remove_file" => Expr::TryRemoveFile(Box::new(path), ty, line, column),
-                        "try_remove_dir" => Expr::TryRemoveDir(Box::new(path), ty, line, column),
-                        "try_create_dir" => Expr::TryCreateDir(Box::new(path), ty, line, column),
-                        _ => Expr::SetCwd(Box::new(path), ty, line, column),
-                    }, ty))
+                    let op = match name {
+                        "try_remove_file" => "remove_file",
+                        "try_remove_dir" => "remove_dir",
+                        "try_create_dir" => "create_dir",
+                        _ => "set_cwd",
+                    };
+                    Ok(runtime(op, vec![path], ty))
                 }
                 _ => return Ok(None),
         };

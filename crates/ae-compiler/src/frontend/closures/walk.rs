@@ -349,23 +349,12 @@ fn walk_expr(
         | Expr::StrEq(a, b, _)
         | Expr::Contains(a, b, ..)
         | Expr::Split(a, b, ..)
-        | Expr::WriteFile(a, b, ..)
         | Expr::Slice(a, b, ..)
-        | Expr::TryWriteFile(a, b, ..)
-        | Expr::TryCopyFile(a, b, ..)
-        | Expr::TryRenamePath(a, b, ..)
-        | Expr::PathJoin(a, b, ..)
         | Expr::StartsWith(a, b)
         | Expr::EndsWith(a, b)
         | Expr::CountLinesWith(a, b, ..)
         | Expr::Utf8Prefix(a, b, ..)
-        | Expr::Find(a, b, ..)
-        | Expr::JsonGet(a, b, ..)
-        | Expr::JsonInt(a, b, ..)
-        | Expr::JsonBool(a, b, ..)
-        | Expr::JsonLen(a, b, ..)
-        | Expr::JsonHas(a, b, ..)
-        | Expr::TrySymlink(a, b, ..) => {
+        | Expr::Find(a, b, ..) => {
             walk_expr(a, used, mutated);
             walk_expr(b, used, mutated);
         }
@@ -377,12 +366,7 @@ fn walk_expr(
         Expr::Neg(a, ..)
         | Expr::Not(a)
         | Expr::Len(a, ..)
-        | Expr::WriteStdout(a)
-        | Expr::WriteStderr(a)
-        | Expr::SleepMs(a)
-        | Expr::ReadFile(a, ..)
         | Expr::Bytes(a, ..)
-        | Expr::ReadFileBytes(a, ..)
         | Expr::Trim(a, ..)
         | Expr::Lines(a, ..)
         | Expr::Utf8Len(a, ..)
@@ -420,27 +404,9 @@ fn walk_expr(
             walk_expr(s, used, mutated);
             walk_expr(n, used, mutated);
         }
-        Expr::TryReadFile(a, ..)
-        | Expr::TryListDir(a, ..)
-        | Expr::PathExists(a, ..)
-        | Expr::PathIsDir(a, ..)
-        | Expr::ParseInt(a, ..)
+        Expr::ParseInt(a, ..)
         | Expr::ParseF64(a, ..)
-        | Expr::PathName(a, ..)
-        | Expr::PathParent(a, ..)
-        | Expr::TryFileInfo(a, ..)
-        | Expr::TryRemoveFile(a, ..)
-        | Expr::TryRemoveDir(a, ..)
-        | Expr::TryCreateDir(a, ..)
-        | Expr::SetCwd(a, ..)
-        | Expr::Env(a, ..)
-        | Expr::ToI64(a, ..)
-        | Expr::TryReadLink(a, ..)
-        | Expr::TryRealPath(a, ..) => walk_expr(a, used, mutated),
-        Expr::TryAppendFile(a, b, ..) => {
-            walk_expr(a, used, mutated);
-            walk_expr(b, used, mutated);
-        }
+        | Expr::ToI64(a, ..) => walk_expr(a, used, mutated),
         // A spawn reads its callable and its capture slots (the slots move
         // into the thread — ADR-0214), so a nested spawn captures what its
         // slots and callable read.
@@ -482,14 +448,8 @@ fn walk_expr(
         | Expr::CharLit(_)
         | Expr::Unit
         | Expr::StrLit(..)
-        | Expr::Args(..)
-        | Expr::ReadStdin(..)
-        | Expr::ReadLine(..)
-        | Expr::Cwd(..)
         | Expr::StrVecNew(..)
         | Expr::F64VecNew(..)
-        | Expr::NowMs
-        | Expr::NowS
         | Expr::ClosureLit(_)
         | Expr::FnRef(..)
         | Expr::MapNew(..) => {}
