@@ -170,6 +170,7 @@ pub enum Value {
     Borrow(bool, Box<Expr>),
     Array(Vec<Expr>),
     Vector(Vec<Expr>),
+    IterationLength(Box<Expr>),
     Index(Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>),
 }
@@ -337,12 +338,17 @@ fn block(src: &str, body: &[Statement]) -> Result<Vec<Stmt>, String> {
                 S::ForRange {
                     binding,
                     binding_range,
-                    start,
-                    end,
                     body,
+                    ..
+                }
+                | S::ForIn {
+                    binding,
+                    binding_range,
+                    body,
+                    ..
                 } => {
-                    // Source identifiers cannot contain NUL. Both bounds are
-                    // evaluated once, in order, outside the iteration scope.
+                    // Hidden locals cannot collide with source identifiers. Both
+                    // bounds and the iterable are evaluated once, before the loop.
                     let cursor = format!("\0cursor{}", stmt.range.start);
                     let limit = format!("\0limit{}", stmt.range.start);
                     let at = |kind| Expr {
@@ -350,27 +356,39 @@ fn block(src: &str, body: &[Statement]) -> Result<Vec<Stmt>, String> {
                         kind,
                     };
                     let current = at(Value::Name(cursor.clone()));
+                    let mut setup = Vec::new();
+                    let (start, end, item) = match &stmt.kind {
+                        S::ForRange { start, end, .. } => {
+                            (expr(src, start)?, expr(src, end)?, current.clone())
+                        }
+                        S::ForIn { iterable, .. } => {
+                            let source = format!("\0source{}", stmt.range.start);
+                            let value = expr(src, iterable)?;
+                            let borrow = at(Value::Borrow(false, Box::new(value)));
+                            setup.push(Stmt::Bind(source.clone(), false, None, borrow));
+                            let base = at(Value::Name(source));
+                            let length = at(Value::IterationLength(Box::new(base.clone())));
+                            let item = at(Value::Index(Box::new(base), Box::new(current.clone())));
+                            (at(Value::Int(0)), length, item)
+                        }
+                        _ => unreachable!(),
+                    };
                     let done = at(Value::Binary(
                         Operator::GreaterEq,
                         Box::new(current.clone()),
                         Box::new(at(Value::Name(limit.clone()))),
                     ));
-                    // Advance the hidden cursor before the body so continue
-                    // cannot skip the increment. The binding remains immutable.
+                    // Advance before the user body so continue cannot skip it.
                     let mut iteration = vec![
                         Stmt::If(done, vec![Stmt::Break], vec![], binding_range.clone()),
-                        Stmt::Bind(binding.clone(), false, None, current.clone()),
+                        Stmt::Bind(binding.clone(), false, None, item),
                         Stmt::Assign(current, Some(Operator::Plus), at(Value::Int(1))),
                     ];
                     iteration.extend(block(src, body)?);
-                    Stmt::Scope(
-                        vec![
-                            Stmt::Bind(cursor, true, Some("i64".into()), expr(src, start)?),
-                            Stmt::Bind(limit, false, Some("i64".into()), expr(src, end)?),
-                            Stmt::Loop(iteration, stmt.range.clone()),
-                        ],
-                        stmt.range.clone(),
-                    )
+                    setup.push(Stmt::Bind(cursor, true, Some("i64".into()), start));
+                    setup.push(Stmt::Bind(limit, false, Some("i64".into()), end));
+                    setup.push(Stmt::Loop(iteration, stmt.range.clone()));
+                    Stmt::Scope(setup, stmt.range.clone())
                 }
                 S::While { condition, body } => {
                     // Put the condition inside the loop so continue re-evaluates it.

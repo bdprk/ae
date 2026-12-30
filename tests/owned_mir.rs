@@ -889,9 +889,7 @@ fn library_lowering_follows_private_calls_but_checks_user_modules_in_full() {
 
 #[test]
 fn standard_trait_and_receiver_fixtures_match_owned_interpreter_and_c() {
-    use std::{fs, path::Path};
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/run");
-    for name in [
+    verify_owned_fixtures(&[
         "cmp_traits",
         "bitwise_traits",
         "convert_traits",
@@ -920,7 +918,13 @@ fn standard_trait_and_receiver_fixtures_match_owned_interpreter_and_c() {
         "borrow_mut_call_read_before",
         "field_receiver_methods",
         "generic_impl",
-    ] {
+    ]);
+}
+
+fn verify_owned_fixtures(names: &[&str]) {
+    use std::{fs, path::Path};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/run");
+    for &name in names {
         let source = root.join(format!("{name}.ae"));
         let expected = fs::read_to_string(source.with_extension("stdout"))
             .unwrap()
@@ -1248,6 +1252,35 @@ fn owned_vectors_store_after_checking_the_index() {
     let err = ae_mir::eval_module_with_host(&bad, "main", &[], 1000, 20, &mut host).unwrap_err();
     assert!(err.to_string().contains("out of bounds"), "{err}");
     assert_eq!(host.stdout_text(), "");
+}
+
+#[test]
+fn owned_vectors_match_existing_fixtures() {
+    verify_owned_fixtures(&[
+        "vector_wrapper",
+        "nested_vector_fields",
+        "nested_vectors",
+        "string_vector_literals",
+    ]);
+}
+
+#[test]
+fn owned_vectors_iteration_borrows_until_loop_exit() {
+    let bodies = compile(
+        r#"fn main() {
+        var data = vec[1, 2, 3];
+        for x in data {
+            if x == 2 { continue; }
+            print(x);
+        }
+        push(data, 4);
+        print(len(data));
+    }"#,
+    );
+    verify_main_output("vector_loop", &bodies, "1\n3\n4\n");
+    let bad = "fn main() { var v = vec[1]; for x in v { push(v, x); } }";
+    let err = compile_owned_source("bad.ae", bad, None).unwrap_err();
+    assert!(err.contains("borrow check"), "{err}");
 }
 
 #[test]

@@ -246,10 +246,11 @@ impl<'a> Records<'a> {
                     tasks.extend(parts.into_iter().rev().map(|t| Task::Resolve(t, scope)));
                 }
                 Task::Apply(DefId::VECTOR, count) => {
-                    if count != 1 {
-                        return Err("Vec expects one element type".into());
-                    }
-                    let element = values.pop().ok_or("missing vector element type")?;
+                    let element = match count {
+                        0 => ctx.intern(T::Int(ae_ty::IntTy::I64)),
+                        1 => values.pop().ok_or("missing vector element type")?,
+                        _ => return Err("Vec expects one element type".into()),
+                    };
                     values.push(ctx.mk_vector(element));
                 }
                 Task::Apply(def, count) => {

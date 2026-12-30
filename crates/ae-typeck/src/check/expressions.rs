@@ -10,7 +10,10 @@ impl Checker<'_> {
             return self.expr_with_expected(item, expected);
         }
         let value = self.expr(item)?;
-        if self.string_view(value.ty) {
+        if self.string_view(value.ty)
+            || (matches!(value.kind, ThirExprKind::Field { .. })
+                && self.ctx.kind(value.ty) == T::Str)
+        {
             let span = value.span.clone();
             return Ok(self.copy_text(value, &span));
         }
@@ -57,6 +60,19 @@ impl Checker<'_> {
                 }
             }
             V::Struct(target, fields) => self.record(target, fields, expected)?,
+            V::IterationLength(source) => {
+                let value = self.expr(source)?;
+                if self.readable_vector_element(value.ty).is_none() {
+                    return Err("expected a vector for iteration".into());
+                }
+                (
+                    self.ctx.intern(T::Int(IntTy::I64)),
+                    K::Unary {
+                        op: ThirUnaryOp::Len,
+                        operand: Box::new(value),
+                    },
+                )
+            }
             V::Vector(items) => {
                 if items.len() > 65536 {
                     return Err("vector literal exceeds 65536 elements".into());
